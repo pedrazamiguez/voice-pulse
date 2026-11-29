@@ -13,6 +13,8 @@ spring:
 voicepulse:
   gateway:
     audio-publisher: kafka
+    observability:
+      gateway-id: ${GATEWAY_ID:gw-01}
     bridge:
       outbound-buffer-capacity: ${GATEWAY_BRIDGE_OUTBOUND_BUFFER_CAPACITY:8192}
     kafka:
@@ -22,3 +24,16 @@ voicepulse:
       send-timeout: 3s
       buffer-memory: 33554432
       max-block-timeout: 3s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        voicepulse: true

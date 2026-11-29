@@ -2,6 +2,7 @@ package com.voicepulse.conversation.infrastructure.kafka.config;
 
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeDeserializer;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -13,6 +14,7 @@ import org.apache.kafka.common.errors.RecordDeserializationException;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,6 +25,8 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.MicrometerConsumerListener;
+import org.springframework.kafka.core.MicrometerProducerListener;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
@@ -53,6 +57,7 @@ public class ConversationKafkaConsumerConfiguration {
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull ConversationKafkaProperties conversationProperties;
     private final @NonNull KafkaTopicProperties topicProperties;
+    private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
 
     @Bean
     public ConsumerFactory<String, Object> audioStreamConsumerFactory() {
@@ -68,7 +73,11 @@ public class ConversationKafkaConsumerConfiguration {
         props.put(
                 ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS,
                 AudioChunkEnvelopeDeserializer.class.getName());
-        return new DefaultKafkaConsumerFactory<>(props);
+        DefaultKafkaConsumerFactory<String, Object> factory =
+                new DefaultKafkaConsumerFactory<>(props);
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerConsumerListener<>(registry)));
+        return factory;
     }
 
     @Bean
@@ -76,7 +85,11 @@ public class ConversationKafkaConsumerConfiguration {
         Map<String, Object> props = new HashMap<>(kafkaProperties.buildProducerProperties());
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
-        return new DefaultKafkaProducerFactory<>(props);
+        DefaultKafkaProducerFactory<Object, Object> factory =
+                new DefaultKafkaProducerFactory<>(props);
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerProducerListener<>(registry)));
+        return factory;
     }
 
     @Bean

@@ -34,6 +34,7 @@ import com.voicepulse.conversation.domain.vad.TurnPhase;
 import com.voicepulse.conversation.infrastructure.kafka.producer.KafkaCallControlDispatcher;
 import com.voicepulse.conversation.infrastructure.kafka.sequence.MonotonicSequenceVerifier;
 import com.voicepulse.conversation.infrastructure.kafka.sequence.SequenceVerificationMetrics;
+import com.voicepulse.conversation.infrastructure.metrics.MeteringCallControlDispatcherDecorator;
 import com.voicepulse.gateway.infrastructure.config.GatewayKafkaConfiguration;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFrameDispatcher;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFramePublisher;
@@ -272,7 +273,10 @@ class EndToEndConversationDialogIntegrationTest {
                     + " Mid-stream Barge-In -> Ticket compilation & Kafka TicketFormFilledEvent")
     void fullSkyWayAirlinesDialogue_verifiesVadAcousticConfirmationBargeInAndTicketCompilation() {
         assertThat(processAudioChunkUseCase).isSameAs(progressConversationUseCase);
-        assertThat(callControlDispatcher).isInstanceOf(KafkaCallControlDispatcher.class);
+        assertThat(callControlDispatcher)
+                .isInstanceOf(MeteringCallControlDispatcherDecorator.class);
+        assertThat(((MeteringCallControlDispatcherDecorator) callControlDispatcher).delegate())
+                .isInstanceOf(KafkaCallControlDispatcher.class);
 
         CallId callId = CallId.generate();
         Instant t0 = Instant.parse("2026-11-10T15:00:00Z");
