@@ -91,6 +91,26 @@ public class MonotonicSequenceVerifier {
         return tracker.snapshot();
     }
 
+    /** Returns cumulative count of out-of-order frames detected. */
+    public long totalOutOfOrderCount() {
+        return globalOutOfOrderCount.get();
+    }
+
+    /** Returns cumulative count of duplicate frames detected. */
+    public long totalDuplicateCount() {
+        return globalDuplicateCount.get();
+    }
+
+    /** Returns cumulative count of missing frames detected across sequence gaps. */
+    public long totalMissingFrames() {
+        return globalMissingFrames.get();
+    }
+
+    /** Returns the number of active call sessions currently tracked. */
+    public int activeSessionCount() {
+        return sessionTrackers.size();
+    }
+
     /**
      * Purges sequence tracking state for a terminated call session to defend against memory leaks.
      *

@@ -5,6 +5,7 @@ import com.voicepulse.routing.infrastructure.config.RoutingProperties;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.infrastructure.kafka.serializer.CallControlEnvelopeSerializer;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -19,6 +20,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.MicrometerProducerListener;
 import org.springframework.kafka.core.ProducerFactory;
 
 /**
@@ -41,6 +43,7 @@ public class RoutingKafkaProducerConfiguration {
 
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull ObjectProvider<ObjectMapper> objectMapperProvider;
+    private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
 
     @Bean
     public ProducerFactory<String, CallControlEnvelope> routingCallControlProducerFactory() {
@@ -49,8 +52,12 @@ public class RoutingKafkaProducerConfiguration {
         props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
         ObjectMapper mapper =
                 objectMapperProvider.getIfAvailable(KafkaJsonCodecProvider::objectMapper);
-        return new DefaultKafkaProducerFactory<>(
-                props, new StringSerializer(), new CallControlEnvelopeSerializer(mapper));
+        DefaultKafkaProducerFactory<String, CallControlEnvelope> factory =
+                new DefaultKafkaProducerFactory<>(
+                        props, new StringSerializer(), new CallControlEnvelopeSerializer(mapper));
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerProducerListener<>(registry)));
+        return factory;
     }
 
     @Bean

@@ -22,6 +22,8 @@ spring:
 
 voicepulse:
   routing:
+    observability:
+      metrics-refresh-interval: ${ROUTING_METRICS_REFRESH_INTERVAL:5s}
     ticket-intent-topic: ${KAFKA_TICKET_INTENT_TOPIC:telephony.tickets.intent}
     call-control-topic: ${KAFKA_CALL_CONTROL_TOPIC:telephony.calls.control}
     consumer-group: ${ROUTING_KAFKA_CONSUMER_GROUP:routing-handoff-workers}
@@ -56,3 +58,16 @@ voicepulse:
         dlq:
           partitions: ${ROUTING_KAFKA_DLQ_PARTITIONS:3}
           replicas: ${ROUTING_KAFKA_DLQ_REPLICAS:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        voicepulse: true

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.infrastructure.kafka.producer.KafkaCallControlDispatcher;
+import com.voicepulse.conversation.infrastructure.metrics.MeteringCallControlDispatcherDecorator;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.infrastructure.kafka.serializer.CallControlEnvelopeDeserializer;
@@ -81,7 +82,10 @@ class KafkaCallControlDispatcherIntegrationTest {
             "KafkaCallControlDispatcher supersedes fallback bean and publishes BargeInInterrupt"
                     + " partitioned by callId")
     void dispatchesBargeInInterruptWithCallIdPartitionKey() {
-        assertThat(callControlDispatcher).isInstanceOf(KafkaCallControlDispatcher.class);
+        assertThat(callControlDispatcher)
+                .isInstanceOf(MeteringCallControlDispatcherDecorator.class);
+        assertThat(((MeteringCallControlDispatcherDecorator) callControlDispatcher).delegate())
+                .isInstanceOf(KafkaCallControlDispatcher.class);
 
         CallId callId = CallId.generate();
         Instant now = Instant.now();

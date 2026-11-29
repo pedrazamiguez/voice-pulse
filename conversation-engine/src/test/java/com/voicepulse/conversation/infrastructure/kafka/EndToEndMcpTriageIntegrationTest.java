@@ -41,6 +41,7 @@ import com.voicepulse.conversation.infrastructure.kafka.producer.KafkaTicketInte
 import com.voicepulse.conversation.infrastructure.mcp.McpCrmClientAdapter;
 import com.voicepulse.conversation.infrastructure.mcp.McpRoutingClientAdapter;
 import com.voicepulse.conversation.infrastructure.mcp.McpTicketClientAdapter;
+import com.voicepulse.conversation.infrastructure.metrics.MeteringConversationDialogDecorator;
 import com.voicepulse.gateway.infrastructure.config.GatewayKafkaConfiguration;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFrameDispatcher;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFramePublisher;
@@ -493,7 +494,10 @@ class EndToEndMcpTriageIntegrationTest {
                         context -> {
                             ConversationDialogProcessorPort port =
                                     context.getBean(ConversationDialogProcessorPort.class);
-                            assertThat(port).isInstanceOf(LiveLlmConversationProcessor.class);
+                            assertThat(port)
+                                    .isInstanceOf(MeteringConversationDialogDecorator.class);
+                            assertThat(((MeteringConversationDialogDecorator) port).delegate())
+                                    .isInstanceOf(LiveLlmConversationProcessor.class);
                         });
 
         stubCrmFoundA8F9X2();

@@ -127,6 +127,7 @@ class EndToEndOperatorHandoffIntegrationTest {
                                     + "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,"
                                     + "org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration",
                                 "--voicepulse.gateway.audio-publisher=kafka",
+                                "--voicepulse.gateway.observability.gateway-id=gw-e2e-01",
                                 "--voicepulse.gateway.bridge.outbound-buffer-capacity=8192",
                                 "--voicepulse.gateway.kafka.topic=" + TOPIC_CALLS_RAW,
                                 "--voicepulse.gateway.kafka.control-topic=" + TOPIC_CALLS_CONTROL,

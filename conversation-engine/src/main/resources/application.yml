@@ -1,3 +1,6 @@
+server:
+  port: ${SERVER_PORT:8081}
+
 spring:
   application:
     name: conversation-engine
@@ -47,3 +50,16 @@ voicepulse:
       model: ${AI_MODEL:llama3.1}
       timeout: ${AI_TIMEOUT:5s}
       api-key: ${AI_API_KEY:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        voicepulse: true

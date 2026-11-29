@@ -2,12 +2,14 @@ package com.voicepulse.gateway.infrastructure.config;
 
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeSerializer;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -15,6 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.MicrometerProducerListener;
 import org.springframework.kafka.core.ProducerFactory;
 
 /**
@@ -33,6 +36,7 @@ public class GatewayKafkaConfiguration {
 
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull GatewayKafkaProperties gatewayKafkaProperties;
+    private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
 
     @Bean
     public ProducerFactory<String, AudioChunkEnvelope> audioChunkProducerFactory() {
@@ -43,7 +47,11 @@ public class GatewayKafkaConfiguration {
         props.put(
                 ProducerConfig.MAX_BLOCK_MS_CONFIG,
                 (int) gatewayKafkaProperties.maxBlockTimeout().toMillis());
-        return new DefaultKafkaProducerFactory<>(props);
+        DefaultKafkaProducerFactory<String, AudioChunkEnvelope> factory =
+                new DefaultKafkaProducerFactory<>(props);
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerProducerListener<>(registry)));
+        return factory;
     }
 
     @Bean
