@@ -11,3 +11,9 @@ voicepulse:
       enabled: false
     ai:
       mode: mock
+
+management:
+  otlp:
+    tracing:
+      export:
+        enabled: false

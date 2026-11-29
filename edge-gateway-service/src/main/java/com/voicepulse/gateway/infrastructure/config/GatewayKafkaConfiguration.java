@@ -2,7 +2,9 @@ package com.voicepulse.gateway.infrastructure.config;
 
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeSerializer;
+import com.voicepulse.shared.infrastructure.tracing.KafkaHeadersTracePropagator;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -10,11 +12,13 @@ import lombok.RequiredArgsConstructor;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Fallback;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.MicrometerProducerListener;
@@ -37,6 +41,7 @@ public class GatewayKafkaConfiguration {
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull GatewayKafkaProperties gatewayKafkaProperties;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ProducerFactory<String, AudioChunkEnvelope> audioChunkProducerFactory() {
@@ -57,6 +62,16 @@ public class GatewayKafkaConfiguration {
     @Bean
     public KafkaTemplate<String, AudioChunkEnvelope> audioChunkKafkaTemplate(
             ProducerFactory<String, AudioChunkEnvelope> producerFactory) {
-        return new KafkaTemplate<>(producerFactory);
+        KafkaTemplate<String, AudioChunkEnvelope> template = new KafkaTemplate<>(producerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
+    }
+
+    @Bean
+    @Fallback
+    @ConditionalOnMissingBean(KafkaHeadersTracePropagator.class)
+    public KafkaHeadersTracePropagator noOpGatewayKafkaHeadersTracePropagator() {
+        return KafkaHeadersTracePropagator.noOp();
     }
 }

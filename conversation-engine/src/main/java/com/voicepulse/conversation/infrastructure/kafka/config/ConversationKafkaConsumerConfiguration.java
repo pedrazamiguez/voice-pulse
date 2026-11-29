@@ -3,6 +3,7 @@ package com.voicepulse.conversation.infrastructure.kafka.config;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeDeserializer;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -58,6 +59,7 @@ public class ConversationKafkaConsumerConfiguration {
     private final @NonNull ConversationKafkaProperties conversationProperties;
     private final @NonNull KafkaTopicProperties topicProperties;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ConsumerFactory<String, Object> audioStreamConsumerFactory() {
@@ -95,7 +97,10 @@ public class ConversationKafkaConsumerConfiguration {
     @Bean
     public KafkaTemplate<Object, Object> dlqKafkaTemplate(
             ProducerFactory<Object, Object> dlqProducerFactory) {
-        return new KafkaTemplate<>(dlqProducerFactory);
+        KafkaTemplate<Object, Object> template = new KafkaTemplate<>(dlqProducerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
     }
 
     @Bean
@@ -127,6 +132,7 @@ public class ConversationKafkaConsumerConfiguration {
         factory.setConsumerFactory(audioStreamConsumerFactory);
         factory.setCommonErrorHandler(kafkaCommonErrorHandler);
         factory.setConcurrency(conversationProperties.concurrency());
+        factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }
 

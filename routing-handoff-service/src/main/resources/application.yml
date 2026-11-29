@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: routing-handoff-service
+  reactor:
+    context-propagation: auto
   datasource:
     url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/voicepulse}
     username: ${POSTGRES_USER:voicepulse}
@@ -24,6 +26,9 @@ voicepulse:
   routing:
     observability:
       metrics-refresh-interval: ${ROUTING_METRICS_REFRESH_INTERVAL:5s}
+    tracing:
+      enabled: ${OTEL_TRACING_ENABLED:true}
+      slow-span-threshold: ${OTEL_TAIL_SAMPLING_SLOW_SPAN_THRESHOLD:100ms}
     ticket-intent-topic: ${KAFKA_TICKET_INTENT_TOPIC:telephony.tickets.intent}
     call-control-topic: ${KAFKA_CALL_CONTROL_TOPIC:telephony.calls.control}
     consumer-group: ${ROUTING_KAFKA_CONSUMER_GROUP:routing-handoff-workers}
@@ -71,3 +76,19 @@ management:
     distribution:
       percentiles-histogram:
         voicepulse: true
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+    baggage:
+      remote-fields:
+        - callId
+      correlation:
+        fields:
+          - callId
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${OTEL_TRACING_EXPORT_ENABLED:false}

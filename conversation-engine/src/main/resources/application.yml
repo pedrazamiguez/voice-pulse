@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: conversation-engine
+  reactor:
+    context-propagation: auto
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
@@ -50,6 +52,10 @@ voicepulse:
       model: ${AI_MODEL:llama3.1}
       timeout: ${AI_TIMEOUT:5s}
       api-key: ${AI_API_KEY:}
+    tracing:
+      enabled: ${OTEL_TRACING_ENABLED:true}
+      audio-frame-sample-interval: ${OTEL_AUDIO_FRAME_SAMPLE_INTERVAL:50}
+      slow-span-threshold: ${OTEL_TAIL_SAMPLING_SLOW_SPAN_THRESHOLD:100ms}
 
 management:
   endpoints:
@@ -63,3 +69,19 @@ management:
     distribution:
       percentiles-histogram:
         voicepulse: true
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+    baggage:
+      remote-fields:
+        - callId
+      correlation:
+        fields:
+          - callId
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${OTEL_TRACING_EXPORT_ENABLED:false}

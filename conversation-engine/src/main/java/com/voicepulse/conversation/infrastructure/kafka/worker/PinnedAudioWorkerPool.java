@@ -1,5 +1,6 @@
 package com.voicepulse.conversation.infrastructure.kafka.worker;
 
+import com.voicepulse.shared.infrastructure.tracing.ContextPropagatingExecutor;
 import com.voicepulse.shared.model.CallId;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -46,7 +47,8 @@ public class PinnedAudioWorkerPool implements SmartLifecycle, AutoCloseable {
                             thread.setDaemon(true);
                             return thread;
                         };
-                workers[i] = Executors.newSingleThreadExecutor(factory);
+                workers[i] =
+                        ContextPropagatingExecutor.wrap(Executors.newSingleThreadExecutor(factory));
             }
             log.info("Initialized PinnedAudioWorkerPool with {} worker threads", poolSize);
         }

@@ -4,6 +4,7 @@ import com.voicepulse.routing.infrastructure.config.RoutingProperties;
 import com.voicepulse.routing.infrastructure.metrics.MeteringTicketIntentRecordInterceptor;
 import com.voicepulse.shared.infrastructure.kafka.serializer.TicketFormFilledEventDeserializer;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -59,6 +60,7 @@ public class RoutingKafkaConsumerConfiguration {
     private final @NonNull RoutingKafkaProperties routingKafkaProperties;
     private final @NonNull RoutingProperties routingProperties;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ConsumerFactory<String, Object> routingTicketIntentConsumerFactory() {
@@ -97,7 +99,10 @@ public class RoutingKafkaConsumerConfiguration {
     @Bean
     public KafkaTemplate<Object, Object> routingDlqKafkaTemplate(
             ProducerFactory<Object, Object> routingDlqProducerFactory) {
-        return new KafkaTemplate<>(routingDlqProducerFactory);
+        KafkaTemplate<Object, Object> template = new KafkaTemplate<>(routingDlqProducerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
     }
 
     @Bean
@@ -135,6 +140,7 @@ public class RoutingKafkaConsumerConfiguration {
         factory.setConsumerFactory(routingTicketIntentConsumerFactory);
         factory.setCommonErrorHandler(routingKafkaCommonErrorHandler);
         factory.setConcurrency(routingKafkaProperties.concurrency());
+        factory.getContainerProperties().setObservationEnabled(true);
         meterRegistryProvider.ifAvailable(
                 registry ->
                         factory.setRecordInterceptor(
