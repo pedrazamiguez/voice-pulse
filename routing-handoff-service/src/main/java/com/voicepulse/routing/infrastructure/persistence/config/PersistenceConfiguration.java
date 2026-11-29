@@ -2,6 +2,7 @@ package com.voicepulse.routing.infrastructure.persistence.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
+import com.voicepulse.shared.infrastructure.tracing.ContextPropagatingExecutor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -18,7 +19,7 @@ public class PersistenceConfiguration {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(name = "jdbcVirtualThreadExecutor")
     public ExecutorService jdbcVirtualThreadExecutor() {
-        return Executors.newVirtualThreadPerTaskExecutor();
+        return ContextPropagatingExecutor.wrap(Executors.newVirtualThreadPerTaskExecutor());
     }
 
     @Bean

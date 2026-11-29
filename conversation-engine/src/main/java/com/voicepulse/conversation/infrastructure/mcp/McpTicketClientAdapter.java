@@ -8,7 +8,9 @@ import com.voicepulse.conversation.infrastructure.mcp.config.McpClientProperties
 import com.voicepulse.conversation.infrastructure.mcp.dto.McpFinalizeTicketRequestDto;
 import com.voicepulse.conversation.infrastructure.mcp.dto.McpFinalizeTicketResponseDto;
 import com.voicepulse.conversation.infrastructure.mcp.mapper.McpTicketMapper;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -39,6 +41,7 @@ public class McpTicketClientAdapter implements DisruptionTicketPort {
     private final @NonNull ObjectMapper objectMapper;
     private final @NonNull McpClientProperties properties;
     private final @NonNull McpTicketMapper mapper;
+    private final @NonNull HttpClientTracingSupport tracingSupport;
 
     @Override
     public TicketSubmissionReceipt finalizeTicket(AirlineDisruptionTicket ticket) {
@@ -65,13 +68,14 @@ public class McpTicketClientAdapter implements DisruptionTicketPort {
             McpFinalizeTicketRequestDto requestDto = mapper.toFinalizeRequest(ticket);
             String requestBody = objectMapper.writeValueAsString(requestDto);
 
-            HttpRequest request =
+            HttpRequest.Builder requestBuilder =
                     HttpRequest.newBuilder(endpoint)
                             .timeout(properties.requestTimeout())
                             .header("Content-Type", CONTENT_TYPE_JSON)
                             .header("Accept", CONTENT_TYPE_JSON)
-                            .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                            .build();
+                            .POST(HttpRequest.BodyPublishers.ofString(requestBody));
+            tracingSupport.injectTraceHeaders(requestBuilder);
+            HttpRequest request = requestBuilder.build();
 
             log.debug(
                     "Invoking mcp-ticket-server finalize_ticket: ticketId={}, pnr={}, uri={}",
@@ -79,7 +83,11 @@ public class McpTicketClientAdapter implements DisruptionTicketPort {
                     ticket.pnr(),
                     endpoint);
             HttpResponse<String> response =
-                    mcpHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                    tracingSupport.executeObserved(
+                            "mcp.ticket.finalize_ticket",
+                            "POST",
+                            endpoint.toString(),
+                            () -> sendHttpRequest(request, endpoint));
 
             int status = response.statusCode();
             if (status == 200 || status == 201) {
@@ -102,15 +110,22 @@ public class McpTicketClientAdapter implements DisruptionTicketPort {
                             + status
                             + " for ticketId="
                             + ticket.ticketId());
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new McpClientException(
-                    "Interrupted while calling mcp-ticket-server for ticketId=" + ticket.ticketId(),
-                    ex);
-        } catch (IOException | IllegalArgumentException ex) {
+        } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
             throw new McpClientException(
                     "Error communicating with mcp-ticket-server for ticketId=" + ticket.ticketId(),
                     ex);
+        }
+    }
+
+    private HttpResponse<String> sendHttpRequest(HttpRequest request, URI endpoint) {
+        try {
+            return mcpHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new McpClientException(
+                    "Interrupted while calling mcp-ticket-server endpoint=" + endpoint, ex);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
         }
     }
 }

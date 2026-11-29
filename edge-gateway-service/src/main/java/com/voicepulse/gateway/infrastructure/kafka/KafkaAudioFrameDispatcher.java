@@ -2,6 +2,7 @@ package com.voicepulse.gateway.infrastructure.kafka;
 
 import com.voicepulse.gateway.infrastructure.config.GatewayKafkaProperties;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
+import com.voicepulse.shared.infrastructure.tracing.KafkaHeadersTracePropagator;
 import com.voicepulse.shared.model.CallId;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -35,6 +36,7 @@ public class KafkaAudioFrameDispatcher {
     private final @NonNull KafkaTemplate<String, AudioChunkEnvelope> kafkaTemplate;
     private final @NonNull GatewayKafkaProperties properties;
     private final @NonNull KafkaPublisherMetricsTracker metricsTracker;
+    private final @NonNull KafkaHeadersTracePropagator tracePropagator;
 
     /**
      * Dispatches an audio chunk envelope to Kafka asynchronously without blocking.
@@ -49,6 +51,7 @@ public class KafkaAudioFrameDispatcher {
         String partitionKey = callId.toString();
         ProducerRecord<String, AudioChunkEnvelope> record =
                 new ProducerRecord<>(properties.topic(), partitionKey, envelope);
+        tracePropagator.injectCurrentContext(record.headers());
 
         metricsTracker.recordAttempt();
         long startNanos = System.nanoTime();

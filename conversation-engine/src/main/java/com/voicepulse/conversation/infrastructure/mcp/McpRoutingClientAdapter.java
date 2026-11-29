@@ -10,8 +10,10 @@ import com.voicepulse.conversation.infrastructure.mcp.dto.McpQueueStatusResponse
 import com.voicepulse.conversation.infrastructure.mcp.dto.McpTransferRequestDto;
 import com.voicepulse.conversation.infrastructure.mcp.dto.McpTransferResponseDto;
 import com.voicepulse.conversation.infrastructure.mcp.mapper.McpRoutingMapper;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import com.voicepulse.shared.model.CallId;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -46,6 +48,7 @@ public class McpRoutingClientAdapter implements OperatorRoutingPort {
     private final @NonNull ObjectMapper objectMapper;
     private final @NonNull McpClientProperties properties;
     private final @NonNull McpRoutingMapper mapper;
+    private final @NonNull HttpClientTracingSupport tracingSupport;
 
     @Override
     public OperatorQueueStatus checkQueueStatus(String department) {
@@ -106,20 +109,25 @@ public class McpRoutingClientAdapter implements OperatorRoutingPort {
             McpQueueStatusRequestDto requestDto = mapper.toQueueStatusRequest(department);
             String requestBody = objectMapper.writeValueAsString(requestDto);
 
-            HttpRequest request =
+            HttpRequest.Builder requestBuilder =
                     HttpRequest.newBuilder(endpoint)
                             .timeout(properties.requestTimeout())
                             .header("Content-Type", CONTENT_TYPE_JSON)
                             .header("Accept", CONTENT_TYPE_JSON)
-                            .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                            .build();
+                            .POST(HttpRequest.BodyPublishers.ofString(requestBody));
+            tracingSupport.injectTraceHeaders(requestBuilder);
+            HttpRequest request = requestBuilder.build();
 
             log.debug(
                     "Invoking mcp-telephony-routing check_queue_status: department={}, uri={}",
                     department,
                     endpoint);
             HttpResponse<String> response =
-                    mcpHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                    tracingSupport.executeObserved(
+                            "mcp.routing.check_queue_status",
+                            "POST",
+                            endpoint.toString(),
+                            () -> sendHttpRequest(request, endpoint));
 
             int status = response.statusCode();
             if (status == 200 || status == 201) {
@@ -147,14 +155,7 @@ public class McpRoutingClientAdapter implements OperatorRoutingPort {
                             + status
                             + " for check_queue_status department="
                             + department);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new McpClientException(
-                    "Interrupted while calling mcp-telephony-routing check_queue_status for"
-                            + " department="
-                            + department,
-                    ex);
-        } catch (IOException | IllegalArgumentException ex) {
+        } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
             throw new McpClientException(
                     "Error communicating with mcp-telephony-routing check_queue_status for"
                             + " department="
@@ -171,13 +172,14 @@ public class McpRoutingClientAdapter implements OperatorRoutingPort {
                     mapper.toTransferRequest(callId, department, ticketId);
             String requestBody = objectMapper.writeValueAsString(requestDto);
 
-            HttpRequest request =
+            HttpRequest.Builder requestBuilder =
                     HttpRequest.newBuilder(endpoint)
                             .timeout(properties.requestTimeout())
                             .header("Content-Type", CONTENT_TYPE_JSON)
                             .header("Accept", CONTENT_TYPE_JSON)
-                            .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                            .build();
+                            .POST(HttpRequest.BodyPublishers.ofString(requestBody));
+            tracingSupport.injectTraceHeaders(requestBuilder);
+            HttpRequest request = requestBuilder.build();
 
             log.debug(
                     "Invoking mcp-telephony-routing transfer_to_human_operator: callId={},"
@@ -187,7 +189,11 @@ public class McpRoutingClientAdapter implements OperatorRoutingPort {
                     ticketId,
                     endpoint);
             HttpResponse<String> response =
-                    mcpHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                    tracingSupport.executeObserved(
+                            "mcp.routing.transfer_to_human_operator",
+                            "POST",
+                            endpoint.toString(),
+                            () -> sendHttpRequest(request, endpoint));
 
             int status = response.statusCode();
             if (status == 200 || status == 201) {
@@ -224,16 +230,7 @@ public class McpRoutingClientAdapter implements OperatorRoutingPort {
                             + department
                             + ", ticketId="
                             + ticketId);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new McpClientException(
-                    "Interrupted while calling mcp-telephony-routing transfer_to_human_operator for"
-                            + " callId="
-                            + callId
-                            + ", ticketId="
-                            + ticketId,
-                    ex);
-        } catch (IOException | IllegalArgumentException ex) {
+        } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
             throw new McpClientException(
                     "Error communicating with mcp-telephony-routing transfer_to_human_operator for"
                             + " callId="
@@ -241,6 +238,18 @@ public class McpRoutingClientAdapter implements OperatorRoutingPort {
                             + ", ticketId="
                             + ticketId,
                     ex);
+        }
+    }
+
+    private HttpResponse<String> sendHttpRequest(HttpRequest request, URI endpoint) {
+        try {
+            return mcpHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new McpClientException(
+                    "Interrupted while calling mcp-telephony-routing endpoint=" + endpoint, ex);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
         }
     }
 }

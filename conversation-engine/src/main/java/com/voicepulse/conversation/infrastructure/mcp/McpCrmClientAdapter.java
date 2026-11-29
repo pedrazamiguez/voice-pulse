@@ -7,8 +7,10 @@ import com.voicepulse.conversation.infrastructure.mcp.config.McpClientProperties
 import com.voicepulse.conversation.infrastructure.mcp.dto.McpCustomerLookupRequestDto;
 import com.voicepulse.conversation.infrastructure.mcp.dto.McpCustomerLookupResponseDto;
 import com.voicepulse.conversation.infrastructure.mcp.mapper.McpCrmMapper;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import com.voicepulse.shared.model.Pnr;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -40,6 +42,7 @@ public class McpCrmClientAdapter implements CustomerLookupPort {
     private final @NonNull ObjectMapper objectMapper;
     private final @NonNull McpClientProperties properties;
     private final @NonNull McpCrmMapper mapper;
+    private final @NonNull HttpClientTracingSupport tracingSupport;
 
     @Override
     public Optional<CustomerProfile> lookupCustomerByPnr(Pnr pnr) {
@@ -64,17 +67,22 @@ public class McpCrmClientAdapter implements CustomerLookupPort {
             String requestBody =
                     objectMapper.writeValueAsString(new McpCustomerLookupRequestDto(pnr.value()));
 
-            HttpRequest request =
+            HttpRequest.Builder requestBuilder =
                     HttpRequest.newBuilder(endpoint)
                             .timeout(properties.requestTimeout())
                             .header("Content-Type", CONTENT_TYPE_JSON)
                             .header("Accept", CONTENT_TYPE_JSON)
-                            .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                            .build();
+                            .POST(HttpRequest.BodyPublishers.ofString(requestBody));
+            tracingSupport.injectTraceHeaders(requestBuilder);
+            HttpRequest request = requestBuilder.build();
 
             log.debug("Invoking mcp-crm-server lookup_customer: pnr={}, uri={}", pnr, endpoint);
             HttpResponse<String> response =
-                    mcpHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                    tracingSupport.executeObserved(
+                            "mcp.crm.lookup_customer",
+                            "POST",
+                            endpoint.toString(),
+                            () -> sendHttpRequest(request, endpoint));
 
             int status = response.statusCode();
             if (status == 200) {
@@ -99,13 +107,21 @@ public class McpCrmClientAdapter implements CustomerLookupPort {
 
             throw new McpClientException(
                     "mcp-crm-server returned unexpected HTTP status " + status + " for pnr=" + pnr);
+        } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
+            throw new McpClientException(
+                    "Error communicating with mcp-crm-server for pnr=" + pnr, ex);
+        }
+    }
+
+    private HttpResponse<String> sendHttpRequest(HttpRequest request, URI endpoint) {
+        try {
+            return mcpHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new McpClientException(
-                    "Interrupted while calling mcp-crm-server for pnr=" + pnr, ex);
-        } catch (IOException | IllegalArgumentException ex) {
-            throw new McpClientException(
-                    "Error communicating with mcp-crm-server for pnr=" + pnr, ex);
+                    "Interrupted while calling mcp-crm-server endpoint=" + endpoint, ex);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
         }
     }
 }

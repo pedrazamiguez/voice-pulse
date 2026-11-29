@@ -6,7 +6,9 @@ import com.voicepulse.conversation.infrastructure.ai.dto.ChatCompletionRequest;
 import com.voicepulse.conversation.infrastructure.ai.dto.ChatCompletionResponse;
 import com.voicepulse.conversation.infrastructure.ai.dto.ChatMessageDto;
 import com.voicepulse.conversation.infrastructure.ai.dto.ChatToolDefinitionDto;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -37,6 +39,7 @@ public class OpenAiCompatibleChatClient {
     private final @NonNull ExecutorService aiVirtualThreadExecutor;
     private final @NonNull ObjectMapper objectMapper;
     private final @NonNull AiInferenceProperties properties;
+    private final @NonNull HttpClientTracingSupport tracingSupport;
 
     /**
      * Executes a synchronous-looking chat completion call offloaded onto a Java 21 Virtual Thread.
@@ -88,14 +91,20 @@ public class OpenAiCompatibleChatClient {
             if (!properties.apiKey().isBlank()) {
                 requestBuilder.header("Authorization", "Bearer " + properties.apiKey());
             }
+            tracingSupport.injectTraceHeaders(requestBuilder);
 
             log.debug(
                     "Invoking live LLM completion: model={}, uri={}, messages={}",
                     properties.model(),
                     endpoint,
                     messages.size());
+            HttpRequest request = requestBuilder.build();
             HttpResponse<String> response =
-                    aiHttpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString());
+                    tracingSupport.executeObserved(
+                            "ai.chat.completions",
+                            "POST",
+                            endpoint.toString(),
+                            () -> sendHttpRequest(request, endpoint));
 
             int status = response.statusCode();
             if (status >= 200 && status < 300) {
@@ -113,12 +122,20 @@ public class OpenAiCompatibleChatClient {
                             + status
                             + " from "
                             + endpoint);
+        } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
+            throw new AiInferenceException(
+                    "Error communicating with live LLM endpoint " + endpoint, ex);
+        }
+    }
+
+    private HttpResponse<String> sendHttpRequest(HttpRequest request, URI endpoint) {
+        try {
+            return aiHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new AiInferenceException("Interrupted while calling live LLM at " + endpoint, ex);
-        } catch (IOException | IllegalArgumentException ex) {
-            throw new AiInferenceException(
-                    "Error communicating with live LLM endpoint " + endpoint, ex);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
         }
     }
 }

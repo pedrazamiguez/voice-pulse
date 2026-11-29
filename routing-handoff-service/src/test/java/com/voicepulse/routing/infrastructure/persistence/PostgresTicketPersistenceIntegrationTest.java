@@ -14,6 +14,7 @@ import com.voicepulse.routing.infrastructure.persistence.model.OperatorHandoffLo
 import com.voicepulse.routing.infrastructure.persistence.repository.CallSessionRepository;
 import com.voicepulse.routing.infrastructure.persistence.repository.DisruptionTicketRepository;
 import com.voicepulse.routing.infrastructure.persistence.repository.OperatorHandoffLogRepository;
+import com.voicepulse.routing.infrastructure.tracing.TracingTicketPersistenceDecorator;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.DisruptionReason;
@@ -139,7 +140,10 @@ class PostgresTicketPersistenceIntegrationTest {
     @Test
     @DisplayName("Should wire SpringDataTicketPersistenceAdapter over NoOp fallback")
     void shouldWireSpringDataPersistenceAdapter() {
-        assertThat(persistencePort).isInstanceOf(SpringDataTicketPersistenceAdapter.class);
+        assertThat(persistencePort)
+                .isInstanceOfAny(
+                        TracingTicketPersistenceDecorator.class,
+                        SpringDataTicketPersistenceAdapter.class);
     }
 
     @Test

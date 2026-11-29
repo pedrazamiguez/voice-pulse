@@ -40,6 +40,7 @@ import com.voicepulse.conversation.infrastructure.ai.config.AiInferencePropertie
 import com.voicepulse.conversation.infrastructure.ai.config.AiProcessingMode;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.DisruptionReason;
 import com.voicepulse.shared.model.FlightNumber;
@@ -487,7 +488,12 @@ class LiveLlmConversationProcessorWireMockTest {
         HttpClient httpClient =
                 HttpClient.newBuilder().connectTimeout(timeout).executor(executor).build();
         OpenAiCompatibleChatClient chatClient =
-                new OpenAiCompatibleChatClient(httpClient, executor, objectMapper, properties);
+                new OpenAiCompatibleChatClient(
+                        httpClient,
+                        executor,
+                        objectMapper,
+                        properties,
+                        HttpClientTracingSupport.noOp());
         return new LiveLlmConversationProcessor(
                 chatClient,
                 new LlmPromptBuilder(),

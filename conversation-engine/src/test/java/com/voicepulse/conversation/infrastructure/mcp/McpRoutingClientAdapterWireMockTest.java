@@ -19,6 +19,7 @@ import com.voicepulse.conversation.infrastructure.mcp.config.McpClientConfigurat
 import com.voicepulse.conversation.infrastructure.mcp.config.McpClientProperties;
 import com.voicepulse.conversation.infrastructure.mcp.mapper.McpRoutingMapper;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import com.voicepulse.shared.model.CallId;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -74,7 +75,8 @@ class McpRoutingClientAdapterWireMockTest {
                         virtualThreadExecutor,
                         KafkaJsonCodecProvider.objectMapper(),
                         properties,
-                        mapper);
+                        mapper,
+                        HttpClientTracingSupport.noOp());
     }
 
     @AfterEach
@@ -240,7 +242,8 @@ class McpRoutingClientAdapterWireMockTest {
                             trackingVirtualExecutor,
                             KafkaJsonCodecProvider.objectMapper(),
                             properties,
-                            Mappers.getMapper(McpRoutingMapper.class));
+                            Mappers.getMapper(McpRoutingMapper.class),
+                            HttpClientTracingSupport.noOp());
 
             wireMockServer.stubFor(
                     post(urlEqualTo("/tools/check_queue_status"))

@@ -5,6 +5,7 @@ import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
 import com.voicepulse.shared.infrastructure.kafka.serializer.TicketFormFilledEventSerializer;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -32,6 +33,7 @@ public class ConversationKafkaTicketIntentProducerConfiguration {
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull ObjectProvider<ObjectMapper> objectMapperProvider;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ProducerFactory<String, TicketFormFilledEvent> ticketIntentProducerFactory() {
@@ -49,6 +51,10 @@ public class ConversationKafkaTicketIntentProducerConfiguration {
     @Bean
     public KafkaTemplate<String, TicketFormFilledEvent> ticketIntentKafkaTemplate(
             ProducerFactory<String, TicketFormFilledEvent> ticketIntentProducerFactory) {
-        return new KafkaTemplate<>(ticketIntentProducerFactory);
+        KafkaTemplate<String, TicketFormFilledEvent> template =
+                new KafkaTemplate<>(ticketIntentProducerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
     }
 }

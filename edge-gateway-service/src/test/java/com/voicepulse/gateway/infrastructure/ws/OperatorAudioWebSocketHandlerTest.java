@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.infrastructure.config.GatewayBridgeProperties;
+import com.voicepulse.gateway.infrastructure.tracing.NoOpWebSocketTraceBridge;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallSessionId;
 import io.netty.buffer.ByteBuf;
@@ -52,7 +53,10 @@ class OperatorAudioWebSocketHandlerTest {
         uriParser = new OperatorAudioUriParser();
         handler =
                 new OperatorAudioWebSocketHandler(
-                        bridgeOperatorAudioUseCase, callBridgeRegistry, uriParser);
+                        bridgeOperatorAudioUseCase,
+                        callBridgeRegistry,
+                        uriParser,
+                        new NoOpWebSocketTraceBridge());
     }
 
     @Test

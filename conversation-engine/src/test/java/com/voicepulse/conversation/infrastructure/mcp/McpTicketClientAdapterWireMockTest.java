@@ -22,6 +22,7 @@ import com.voicepulse.conversation.infrastructure.mcp.config.McpClientConfigurat
 import com.voicepulse.conversation.infrastructure.mcp.config.McpClientProperties;
 import com.voicepulse.conversation.infrastructure.mcp.mapper.McpTicketMapper;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import com.voicepulse.shared.model.DisruptionReason;
 import com.voicepulse.shared.model.Pnr;
 import com.voicepulse.shared.model.RebookingPreference;
@@ -78,7 +79,8 @@ class McpTicketClientAdapterWireMockTest {
                         virtualThreadExecutor,
                         KafkaJsonCodecProvider.objectMapper(),
                         properties,
-                        mapper);
+                        mapper,
+                        HttpClientTracingSupport.noOp());
     }
 
     @AfterEach
@@ -177,7 +179,8 @@ class McpTicketClientAdapterWireMockTest {
                             trackingVirtualExecutor,
                             KafkaJsonCodecProvider.objectMapper(),
                             properties,
-                            Mappers.getMapper(McpTicketMapper.class));
+                            Mappers.getMapper(McpTicketMapper.class),
+                            HttpClientTracingSupport.noOp());
 
             wireMockServer.stubFor(
                     post(urlEqualTo("/tools/finalize_ticket"))

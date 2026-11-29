@@ -118,6 +118,9 @@ class EndToEndOperatorHandoffIntegrationTest {
                         .run(
                                 "--server.port=0",
                                 "--spring.application.name=edge-gateway-e2e",
+                                "--voicepulse.gateway.tracing.enabled=false",
+                                "--voicepulse.gateway.tracing.audio-frame-sample-interval=50",
+                                "--voicepulse.gateway.tracing.slow-span-threshold=100ms",
                                 "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(),
                                 "--spring.autoconfigure.exclude="
                                     + "org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,"

@@ -19,6 +19,7 @@ import com.voicepulse.conversation.infrastructure.mcp.config.McpClientConfigurat
 import com.voicepulse.conversation.infrastructure.mcp.config.McpClientProperties;
 import com.voicepulse.conversation.infrastructure.mcp.mapper.McpCrmMapper;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import com.voicepulse.shared.model.DisruptionReason;
 import com.voicepulse.shared.model.FlightNumber;
 import com.voicepulse.shared.model.Pnr;
@@ -70,7 +71,8 @@ class McpCrmClientAdapterWireMockTest {
                         virtualThreadExecutor,
                         KafkaJsonCodecProvider.objectMapper(),
                         properties,
-                        mapper);
+                        mapper,
+                        HttpClientTracingSupport.noOp());
     }
 
     @AfterEach
@@ -190,7 +192,8 @@ class McpCrmClientAdapterWireMockTest {
                             trackingVirtualExecutor,
                             KafkaJsonCodecProvider.objectMapper(),
                             properties,
-                            Mappers.getMapper(McpCrmMapper.class));
+                            Mappers.getMapper(McpCrmMapper.class),
+                            HttpClientTracingSupport.noOp());
 
             wireMockServer.stubFor(
                     post(urlEqualTo("/tools/lookup_customer"))

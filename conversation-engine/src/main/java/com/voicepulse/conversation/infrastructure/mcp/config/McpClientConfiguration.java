@@ -2,6 +2,8 @@ package com.voicepulse.conversation.infrastructure.mcp.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
+import com.voicepulse.shared.infrastructure.tracing.ContextPropagatingExecutor;
+import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
 import java.net.http.HttpClient;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -9,6 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Fallback;
 
 /**
  * Spring configuration provisioning the Virtual Thread executor, HTTP client, and JSON codec for
@@ -21,7 +24,7 @@ public class McpClientConfiguration {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(name = "mcpVirtualThreadExecutor")
     public ExecutorService mcpVirtualThreadExecutor() {
-        return Executors.newVirtualThreadPerTaskExecutor();
+        return ContextPropagatingExecutor.wrap(Executors.newVirtualThreadPerTaskExecutor());
     }
 
     @Bean
@@ -38,5 +41,12 @@ public class McpClientConfiguration {
     @ConditionalOnMissingBean
     public ObjectMapper objectMapper() {
         return KafkaJsonCodecProvider.objectMapper();
+    }
+
+    @Bean
+    @Fallback
+    @ConditionalOnMissingBean(HttpClientTracingSupport.class)
+    public HttpClientTracingSupport noOpHttpClientTracingSupport() {
+        return HttpClientTracingSupport.noOp();
     }
 }

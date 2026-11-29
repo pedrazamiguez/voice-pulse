@@ -6,6 +6,7 @@ import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.infrastructure.kafka.serializer.CallControlEnvelopeSerializer;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -44,6 +45,7 @@ public class RoutingKafkaProducerConfiguration {
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull ObjectProvider<ObjectMapper> objectMapperProvider;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ProducerFactory<String, CallControlEnvelope> routingCallControlProducerFactory() {
@@ -63,6 +65,10 @@ public class RoutingKafkaProducerConfiguration {
     @Bean
     public KafkaTemplate<String, CallControlEnvelope> routingCallControlKafkaTemplate(
             ProducerFactory<String, CallControlEnvelope> routingCallControlProducerFactory) {
-        return new KafkaTemplate<>(routingCallControlProducerFactory);
+        KafkaTemplate<String, CallControlEnvelope> template =
+                new KafkaTemplate<>(routingCallControlProducerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
     }
 }

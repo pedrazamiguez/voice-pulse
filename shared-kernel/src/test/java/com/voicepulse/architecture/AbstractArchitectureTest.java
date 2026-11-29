@@ -56,7 +56,9 @@ public abstract class AbstractArchitectureTest {
                         "jakarta.persistence..",
                         "javax.persistence..",
                         "lombok..",
-                        "org.mapstruct..")
+                        "org.mapstruct..",
+                        "io.micrometer..",
+                        "io.opentelemetry..")
                 .allowEmptyShould(true);
     }
 

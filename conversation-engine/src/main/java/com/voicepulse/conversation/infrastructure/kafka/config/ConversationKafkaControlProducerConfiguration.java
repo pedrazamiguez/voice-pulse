@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.infrastructure.kafka.serializer.CallControlEnvelopeSerializer;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -31,6 +32,7 @@ public class ConversationKafkaControlProducerConfiguration {
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull ObjectMapper objectMapper;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ProducerFactory<String, CallControlEnvelope> callControlProducerFactory() {
@@ -48,6 +50,10 @@ public class ConversationKafkaControlProducerConfiguration {
     @Bean
     public KafkaTemplate<String, CallControlEnvelope> callControlKafkaTemplate(
             ProducerFactory<String, CallControlEnvelope> callControlProducerFactory) {
-        return new KafkaTemplate<>(callControlProducerFactory);
+        KafkaTemplate<String, CallControlEnvelope> template =
+                new KafkaTemplate<>(callControlProducerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
     }
 }

@@ -17,6 +17,7 @@ import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.inbound.IngestAudioChunkUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
 import com.voicepulse.gateway.infrastructure.registry.ConcurrentSessionRegistry;
+import com.voicepulse.gateway.infrastructure.tracing.NoOpWebSocketTraceBridge;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
 import com.voicepulse.shared.model.CallSessionId;
@@ -66,7 +67,8 @@ class AudioWebSocketHandlerTest {
                         ingestAudioChunkUseCase,
                         manageCallSessionUseCase,
                         sessionRegistry,
-                        uriParser);
+                        uriParser,
+                        new NoOpWebSocketTraceBridge());
         bufferFactory = new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
     }
 
@@ -308,12 +310,20 @@ class AudioWebSocketHandlerTest {
         assertThatThrownBy(
                         () ->
                                 new AudioWebSocketHandler(
-                                        null, manageCallSessionUseCase, sessionRegistry, uriParser))
+                                        null,
+                                        manageCallSessionUseCase,
+                                        sessionRegistry,
+                                        uriParser,
+                                        new NoOpWebSocketTraceBridge()))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(
                         () ->
                                 new AudioWebSocketHandler(
-                                        ingestAudioChunkUseCase, null, sessionRegistry, uriParser))
+                                        ingestAudioChunkUseCase,
+                                        null,
+                                        sessionRegistry,
+                                        uriParser,
+                                        new NoOpWebSocketTraceBridge()))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(
                         () ->
@@ -321,7 +331,8 @@ class AudioWebSocketHandlerTest {
                                         ingestAudioChunkUseCase,
                                         manageCallSessionUseCase,
                                         null,
-                                        uriParser))
+                                        uriParser,
+                                        new NoOpWebSocketTraceBridge()))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(
                         () ->
@@ -329,6 +340,16 @@ class AudioWebSocketHandlerTest {
                                         ingestAudioChunkUseCase,
                                         manageCallSessionUseCase,
                                         sessionRegistry,
+                                        null,
+                                        new NoOpWebSocketTraceBridge()))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(
+                        () ->
+                                new AudioWebSocketHandler(
+                                        ingestAudioChunkUseCase,
+                                        manageCallSessionUseCase,
+                                        sessionRegistry,
+                                        uriParser,
                                         null))
                 .isInstanceOf(NullPointerException.class);
     }
