@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- feat(observability): add Actuator Prometheus baseline, Decorator metering, and SLI instrumentation ([#161](https://github.com/pedrazamiguez/voice-pulse/issues/161))
+
 ## [0.8.0] - 2026-11-15
 ### Added
 - feat(routing): define pure domain handoff models, ports, and OperatorRerouteSignal ([#142](https://github.com/pedrazamiguez/voice-pulse/issues/142))
