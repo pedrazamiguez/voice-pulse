@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ci(workflows): upgrade GitHub Actions to Node 24 compatible versions ([#184](https://github.com/pedrazamiguez/voice-pulse/issues/184))
 - ci(docs): automate documentation sync to GitHub Wiki ([#182](https://github.com/pedrazamiguez/voice-pulse/issues/182))
 
+### Documentation
+- docs(architecture): publish load benchmark report, CI smoke load gate, and as-built design patterns blueprint ([#167](https://github.com/pedrazamiguez/voice-pulse/issues/167))
+
 ## [0.8.0] - 2026-11-15
 ### Added
 - feat(routing): define pure domain handoff models, ports, and OperatorRerouteSignal ([#142](https://github.com/pedrazamiguez/voice-pulse/issues/142))
