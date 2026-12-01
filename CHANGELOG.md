@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(infra): containerize full VoicePulse stack with Prometheus, Grafana, and OTel Collector ([#164](https://github.com/pedrazamiguez/voice-pulse/issues/164))
 - feat(load-test): build Gatling 10,000-call concurrent WebSocket load simulation ([#165](https://github.com/pedrazamiguez/voice-pulse/issues/165))
 
+### Changed
+- perf(platform): tune Netty direct memory, Kafka partitioning, and Virtual Thread concurrency under load ([#166](https://github.com/pedrazamiguez/voice-pulse/issues/166))
+
 ### Tooling & Infrastructure
 - ci(workflows): upgrade GitHub Actions to Node 24 compatible versions ([#184](https://github.com/pedrazamiguez/voice-pulse/issues/184))
 - ci(docs): automate documentation sync to GitHub Wiki ([#182](https://github.com/pedrazamiguez/voice-pulse/issues/182))
