@@ -1,0 +1,45 @@
+name: Load Smoke Gate
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load-smoke:
+    name: Self-Contained Loopback Load Smoke Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Grant execute permission for scripts and Maven Wrapper
+        run: chmod +x ./mvnw ./scripts/load-smoke-gate.sh
+
+      - name: Package edge-gateway-service
+        run: |
+          ./mvnw -B -pl edge-gateway-service -am install -DskipTests -q
+          ./mvnw -B -pl edge-gateway-service package spring-boot:repackage -DskipTests -q
+
+      - name: Run Self-Contained Load Smoke Gate (PARANOID Leak Check)
+        run: make load-smoke-ci
+
+      - name: Upload Gatling Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gatling-load-smoke-report
+          path: load-generator/target/gatling/
+          if-no-files-found: ignore
