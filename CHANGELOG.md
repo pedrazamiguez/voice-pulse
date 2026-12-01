@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - feat(observability): add Actuator Prometheus baseline, Decorator metering, and SLI instrumentation ([#161](https://github.com/pedrazamiguez/voice-pulse/issues/161))
 - feat(observability): add OpenTelemetry distributed tracing across WebSockets, Kafka, and persistence ([#163](https://github.com/pedrazamiguez/voice-pulse/issues/163))
+- feat(infra): containerize full VoicePulse stack with Prometheus, Grafana, and OTel Collector ([#164](https://github.com/pedrazamiguez/voice-pulse/issues/164))
 
 ### Tooling & Infrastructure
 - ci(workflows): upgrade GitHub Actions to Node 24 compatible versions ([#184](https://github.com/pedrazamiguez/voice-pulse/issues/184))
