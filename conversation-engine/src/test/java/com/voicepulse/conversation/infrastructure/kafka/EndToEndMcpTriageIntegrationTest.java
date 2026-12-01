@@ -41,6 +41,7 @@ import com.voicepulse.conversation.infrastructure.kafka.producer.KafkaTicketInte
 import com.voicepulse.conversation.infrastructure.mcp.McpCrmClientAdapter;
 import com.voicepulse.conversation.infrastructure.mcp.McpRoutingClientAdapter;
 import com.voicepulse.conversation.infrastructure.mcp.McpTicketClientAdapter;
+import com.voicepulse.conversation.infrastructure.metrics.MeteringConversationDialogDecorator;
 import com.voicepulse.gateway.infrastructure.config.GatewayKafkaConfiguration;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFrameDispatcher;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFramePublisher;
@@ -104,9 +105,16 @@ import org.testcontainers.utility.DockerImageName;
             "voicepulse.conversation.ai.mode=mock",
             "voicepulse.gateway.audio-publisher=kafka",
             "voicepulse.gateway.kafka.topic=telephony.calls.raw",
+            "voicepulse.gateway.kafka.control-topic=telephony.calls.control",
+            "voicepulse.gateway.kafka.consumer-group=edge-gateway-control-workers",
             "voicepulse.gateway.kafka.send-timeout=5s",
             "voicepulse.gateway.kafka.buffer-memory=33554432",
             "voicepulse.gateway.kafka.max-block-timeout=5s",
+            "voicepulse.gateway.kafka.batch-size=65536",
+            "voicepulse.gateway.kafka.linger=5ms",
+            "voicepulse.gateway.kafka.compression-type=lz4",
+            "voicepulse.gateway.kafka.acks=1",
+            "voicepulse.gateway.kafka.control-consumer-concurrency=1",
             "spring.autoconfigure.exclude=",
             "voicepulse.kafka.topics.raw.name=telephony.calls.raw",
             "voicepulse.kafka.topics.raw.partitions=12",
@@ -493,7 +501,10 @@ class EndToEndMcpTriageIntegrationTest {
                         context -> {
                             ConversationDialogProcessorPort port =
                                     context.getBean(ConversationDialogProcessorPort.class);
-                            assertThat(port).isInstanceOf(LiveLlmConversationProcessor.class);
+                            assertThat(port)
+                                    .isInstanceOf(MeteringConversationDialogDecorator.class);
+                            assertThat(((MeteringConversationDialogDecorator) port).delegate())
+                                    .isInstanceOf(LiveLlmConversationProcessor.class);
                         });
 
         stubCrmFoundA8F9X2();

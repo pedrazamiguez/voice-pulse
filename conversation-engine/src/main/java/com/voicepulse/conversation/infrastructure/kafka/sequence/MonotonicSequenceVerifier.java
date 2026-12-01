@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 public class MonotonicSequenceVerifier {
 
     private final ConcurrentHashMap<CallId, SessionSequenceTracker> sessionTrackers =
-            new ConcurrentHashMap<>();
+            new ConcurrentHashMap<>(4096);
 
     private final AtomicLong globalTotalFrames = new AtomicLong(0L);
     private final AtomicLong globalValidFrames = new AtomicLong(0L);
@@ -89,6 +89,26 @@ public class MonotonicSequenceVerifier {
             return SequenceVerificationMetrics.empty();
         }
         return tracker.snapshot();
+    }
+
+    /** Returns cumulative count of out-of-order frames detected. */
+    public long totalOutOfOrderCount() {
+        return globalOutOfOrderCount.get();
+    }
+
+    /** Returns cumulative count of duplicate frames detected. */
+    public long totalDuplicateCount() {
+        return globalDuplicateCount.get();
+    }
+
+    /** Returns cumulative count of missing frames detected across sequence gaps. */
+    public long totalMissingFrames() {
+        return globalMissingFrames.get();
+    }
+
+    /** Returns the number of active call sessions currently tracked. */
+    public int activeSessionCount() {
+        return sessionTrackers.size();
     }
 
     /**

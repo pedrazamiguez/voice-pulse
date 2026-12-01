@@ -5,6 +5,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.shared.event.BackpressureSignal;
@@ -33,6 +34,8 @@ class CallControlSignalingConsumerBridgeTest {
     @Mock private InterruptPlaybackUseCase interruptPlaybackUseCase;
 
     @Mock private BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
+
+    @Mock private ApplyBackpressureUseCase applyBackpressureUseCase;
 
     @InjectMocks private CallControlSignalingConsumer consumer;
 

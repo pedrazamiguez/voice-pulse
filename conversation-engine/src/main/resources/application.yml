@@ -1,6 +1,11 @@
+server:
+  port: ${SERVER_PORT:8081}
+
 spring:
   application:
     name: conversation-engine
+  reactor:
+    context-propagation: auto
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 
@@ -32,9 +37,25 @@ voicepulse:
     kafka:
       enabled: true
       consumer-group: conversation-engine-workers
-      concurrency: 3
+      concurrency: ${CONVERSATION_KAFKA_CONCURRENCY:12}
       auto-offset-reset: earliest
-      worker-pool-size: 8
+      worker-pool-size: ${CONVERSATION_WORKER_POOL_SIZE:24}
+      consumer-max-poll-records: ${CONVERSATION_KAFKA_MAX_POLL_RECORDS:250}
+      consumer-fetch-min-bytes: ${CONVERSATION_KAFKA_FETCH_MIN_BYTES:1024}
+      consumer-fetch-max-wait: ${CONVERSATION_KAFKA_FETCH_MAX_WAIT:25ms}
+      producer:
+        batch-size: ${CONVERSATION_KAFKA_PRODUCER_BATCH_SIZE:32768}
+        linger: ${CONVERSATION_KAFKA_PRODUCER_LINGER:5ms}
+        buffer-memory: ${CONVERSATION_KAFKA_PRODUCER_BUFFER_MEMORY:33554432}
+        compression-type: ${CONVERSATION_KAFKA_PRODUCER_COMPRESSION:lz4}
+        acks: ${CONVERSATION_KAFKA_PRODUCER_ACKS:all}
+        enable-idempotence: ${CONVERSATION_KAFKA_PRODUCER_IDEMPOTENCE:true}
+    worker:
+      backpressure:
+        queue-capacity: ${CONVERSATION_WORKER_QUEUE_CAPACITY:1024}
+        offer-timeout: ${CONVERSATION_WORKER_OFFER_TIMEOUT:25ms}
+        high-watermark-percent: ${CONVERSATION_WORKER_HIGH_WATERMARK:80}
+        low-watermark-percent: ${CONVERSATION_WORKER_LOW_WATERMARK:40}
     mcp:
       crm-base-url: ${MCP_CRM_BASE_URL:http://localhost:8091}
       ticket-base-url: ${MCP_TICKET_BASE_URL:http://localhost:8092}
@@ -47,3 +68,36 @@ voicepulse:
       model: ${AI_MODEL:llama3.1}
       timeout: ${AI_TIMEOUT:5s}
       api-key: ${AI_API_KEY:}
+    tracing:
+      enabled: ${OTEL_TRACING_ENABLED:true}
+      audio-frame-sample-interval: ${OTEL_AUDIO_FRAME_SAMPLE_INTERVAL:50}
+      slow-span-threshold: ${OTEL_TAIL_SAMPLING_SLOW_SPAN_THRESHOLD:100ms}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        voicepulse: true
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+    baggage:
+      remote-fields:
+        - callId
+      correlation:
+        fields:
+          - callId
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${OTEL_TRACING_EXPORT_ENABLED:false}

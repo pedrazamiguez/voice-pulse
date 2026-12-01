@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra doctor clean ai-setup rag-index test-rag test-changelog knowledge-update sonar roadmap-status
+.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-smoke-ci load-storm load-test
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -17,6 +17,36 @@ RED    := \033[0;31m
 NC     := \033[0m
 
 MVN    := ./mvnw
+
+LOAD_PROFILE                   ?= smoke
+LOAD_HOST                      ?= localhost
+LOAD_PORT                      ?= 8080
+LOAD_TLS                       ?= false
+LOAD_AWAIT_ECHO                ?= false
+LOAD_FRAME_INTERVAL_MS         ?= 20
+LOAD_CALLERS                   ?=
+LOAD_RAMP_SECONDS              ?=
+LOAD_CALL_DURATION_SECONDS     ?=
+LOAD_SLO_MIN_SUCCESS_PERCENT   ?=
+LOAD_SLO_MAX_FAILED            ?=
+LOAD_SLO_P95_MS                ?=
+LOAD_SLO_P99_MS                ?=
+LOAD_SLO_MAX_MS                ?=
+
+LOAD_JVM_ARGS = \
+	-Dvoicepulse.load.gateway.host=$(LOAD_HOST) \
+	-Dvoicepulse.load.gateway.port=$(LOAD_PORT) \
+	-Dvoicepulse.load.gateway.tls=$(LOAD_TLS) \
+	-Dvoicepulse.load.await-echo=$(LOAD_AWAIT_ECHO) \
+	-Dvoicepulse.load.frame-interval-ms=$(LOAD_FRAME_INTERVAL_MS) \
+	$(if $(LOAD_CALLERS),-Dvoicepulse.load.concurrent-callers=$(LOAD_CALLERS)) \
+	$(if $(LOAD_RAMP_SECONDS),-Dvoicepulse.load.ramp-seconds=$(LOAD_RAMP_SECONDS)) \
+	$(if $(LOAD_CALL_DURATION_SECONDS),-Dvoicepulse.load.call-duration-seconds=$(LOAD_CALL_DURATION_SECONDS)) \
+	$(if $(LOAD_SLO_MIN_SUCCESS_PERCENT),-Dvoicepulse.load.slo.min-success-rate-percent=$(LOAD_SLO_MIN_SUCCESS_PERCENT)) \
+	$(if $(LOAD_SLO_MAX_FAILED),-Dvoicepulse.load.slo.max-failed-requests=$(LOAD_SLO_MAX_FAILED)) \
+	$(if $(LOAD_SLO_P95_MS),-Dvoicepulse.load.slo.p95-response-time-ms=$(LOAD_SLO_P95_MS)) \
+	$(if $(LOAD_SLO_P99_MS),-Dvoicepulse.load.slo.p99-response-time-ms=$(LOAD_SLO_P99_MS)) \
+	$(if $(LOAD_SLO_MAX_MS),-Dvoicepulse.load.slo.max-response-time-ms=$(LOAD_SLO_MAX_MS))
 
 help: ## Display available targets
 	@printf "\n$(CYAN)VoicePulse — Developer CLI$(NC)\n\n"
@@ -98,6 +128,30 @@ docker-infra-down: ## Stop local Docker infrastructure
 verify-infra: ## Run end-to-end infrastructure health verification
 	@./scripts/verify-infra.sh
 
+docker-stack-build: ## Build all VoicePulse microservice container images
+	@printf "$(YELLOW)⏳ Building VoicePulse microservice images...$(NC)\n"
+	@docker compose build
+	@printf "$(GREEN)✅ All service images built.$(NC)\n"
+
+docker-stack: ## Start full VoicePulse stack with Prometheus, Grafana, and OTel Collector
+	@printf "$(YELLOW)⏳ Starting full VoicePulse stack...$(NC)\n"
+	@docker compose up -d --build
+	@printf "$(GREEN)✅ Full VoicePulse stack running (Grafana: http://localhost:3000, Prometheus: http://localhost:9090).$(NC)\n"
+
+docker-stack-down: ## Stop full VoicePulse stack
+	@printf "$(YELLOW)⏳ Stopping full VoicePulse stack...$(NC)\n"
+	@docker compose down
+	@printf "$(GREEN)✅ Full VoicePulse stack stopped.$(NC)\n"
+
+lint-observability: ## Validate Compose, Prometheus rules, OTel Collector, and Grafana configs
+	@./scripts/lint-observability.sh
+
+verify-stack: ## Verify health, Actuator metrics, Prometheus targets, and Grafana provisioning
+	@./scripts/verify-stack.sh
+
+verify-perf: ## Run performance hardening checks (PARANOID leak detection, VT pinning, and optional soak metrics)
+	@./scripts/verify-perf-hardening.sh
+
 doctor: ## Diagnose developer environment (Java 21, Maven Wrapper, Docker, uv, Git)
 	@printf "\n$(CYAN)VoicePulse — Environment Diagnostics$(NC)\n"
 	@printf "──────────────────────────────────────────────\n"
@@ -148,6 +202,11 @@ test-rag: ## Run RAG unit and integration tests
 	@uv run scripts/test_rag.py
 	@printf "$(GREEN)✅ RAG tests passed.$(NC)\n"
 
+test-wiki: ## Run GitHub Wiki sync unit and smoke tests
+	@printf "$(YELLOW)⏳ Running Wiki sync test suite...$(NC)\n"
+	@python3 -m unittest scripts/test_sync_wiki.py -v
+	@printf "$(GREEN)✅ Wiki sync tests passed.$(NC)\n"
+
 test-changelog: ## Run Node.js changelog and release automation unit tests
 	@printf "$(YELLOW)⏳ Running changelog & release automation test suite...$(NC)\n"
 	@node --test .github/scripts/*.test.js .github/scripts/__tests__/*.test.js
@@ -179,4 +238,37 @@ sonar: ## Run SonarQube analysis locally (uses .env.local or SONAR_HOST_URL & SO
 
 roadmap-status: ## Display executive progress briefing, platform capabilities & test guidance
 	@./scripts/roadmap-status.sh
+
+load-smoke: ## Run Gatling WebSocket smoke load gate against running stack
+	@printf "$(YELLOW)⏳ Running Gatling smoke load gate against $(LOAD_HOST):$(LOAD_PORT)...$(NC)\n"
+	@LOAD_HOST="$(LOAD_HOST)" LOAD_PORT="$(LOAD_PORT)" LOAD_TLS="$(LOAD_TLS)" \
+		LOAD_PROFILE="$(LOAD_PROFILE)" LOAD_AWAIT_ECHO="$(LOAD_AWAIT_ECHO)" \
+		LOAD_FRAME_INTERVAL_MS="$(LOAD_FRAME_INTERVAL_MS)" \
+		LOAD_CALLERS="$(LOAD_CALLERS)" LOAD_RAMP_SECONDS="$(LOAD_RAMP_SECONDS)" \
+		LOAD_CALL_DURATION_SECONDS="$(LOAD_CALL_DURATION_SECONDS)" \
+		LOAD_SLO_MIN_SUCCESS_PERCENT="$(LOAD_SLO_MIN_SUCCESS_PERCENT)" \
+		LOAD_SLO_MAX_FAILED="$(LOAD_SLO_MAX_FAILED)" \
+		LOAD_SLO_P95_MS="$(LOAD_SLO_P95_MS)" LOAD_SLO_P99_MS="$(LOAD_SLO_P99_MS)" \
+		LOAD_SLO_MAX_MS="$(LOAD_SLO_MAX_MS)" \
+		./scripts/load-smoke-gate.sh
+	@printf "$(GREEN)✅ Gatling smoke load gate passed.$(NC)\n"
+
+load-smoke-ci: ## Run self-contained loopback Gatling smoke gate with PARANOID leak check
+	@printf "$(YELLOW)⏳ Running self-contained CI load smoke gate on port $(LOAD_PORT)...$(NC)\n"
+	@LOAD_HOST="$(LOAD_HOST)" LOAD_PORT="$(LOAD_PORT)" LOAD_TLS="$(LOAD_TLS)" \
+		LOAD_PROFILE="$(LOAD_PROFILE)" LOAD_FRAME_INTERVAL_MS="$(LOAD_FRAME_INTERVAL_MS)" \
+		./scripts/load-smoke-gate.sh --self-contained
+	@printf "$(GREEN)✅ Self-contained CI load smoke gate passed.$(NC)\n"
+
+load-storm: ## Run Gatling WebSocket 10,000-call storm-surge load test
+	@printf "$(YELLOW)⏳ Running Gatling 10,000-call storm-surge simulation against $(LOAD_HOST):$(LOAD_PORT)...$(NC)\n"
+	@$(MVN) -pl load-generator test-compile gatling:test \
+		-Dvoicepulse.load.profile=storm_surge $(LOAD_JVM_ARGS)
+	@printf "$(GREEN)✅ Gatling storm-surge simulation passed.$(NC)\n"
+
+load-test: ## Run configurable Gatling load test (LOAD_PROFILE=$(LOAD_PROFILE))
+	@printf "$(YELLOW)⏳ Running Gatling load simulation (profile=$(LOAD_PROFILE)) against $(LOAD_HOST):$(LOAD_PORT)...$(NC)\n"
+	@$(MVN) -pl load-generator test-compile gatling:test \
+		-Dvoicepulse.load.profile=$(LOAD_PROFILE) $(LOAD_JVM_ARGS)
+	@printf "$(GREEN)✅ Gatling load simulation passed.$(NC)\n"
 

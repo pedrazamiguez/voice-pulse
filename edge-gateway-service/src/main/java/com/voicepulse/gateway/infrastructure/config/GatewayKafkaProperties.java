@@ -2,17 +2,21 @@ package com.voicepulse.gateway.infrastructure.config;
 
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Configuration properties mapped to {@code voicepulse.gateway.kafka}. */
+/** Fail-fast configuration properties mapped to {@code voicepulse.gateway.kafka}. */
 @ConfigurationProperties(prefix = "voicepulse.gateway.kafka")
 public record GatewayKafkaProperties(
-        @DefaultValue("telephony.calls.raw") String topic,
-        @DefaultValue("telephony.calls.control") String controlTopic,
-        @DefaultValue("edge-gateway-control-workers") String consumerGroup,
-        @DefaultValue("3s") Duration sendTimeout,
-        @DefaultValue("33554432") long bufferMemory,
-        @DefaultValue("3s") Duration maxBlockTimeout) {
+        String topic,
+        String controlTopic,
+        String consumerGroup,
+        Duration sendTimeout,
+        long bufferMemory,
+        Duration maxBlockTimeout,
+        int batchSize,
+        Duration linger,
+        String compressionType,
+        String acks,
+        int controlConsumerConcurrency) {
 
     public GatewayKafkaProperties {
         if (topic == null || topic.isBlank()) {
@@ -33,6 +37,22 @@ public record GatewayKafkaProperties(
         if (maxBlockTimeout == null || maxBlockTimeout.isNegative() || maxBlockTimeout.isZero()) {
             throw new IllegalArgumentException(
                     "maxBlockTimeout must be positive: " + maxBlockTimeout);
+        }
+        if (batchSize <= 0) {
+            throw new IllegalArgumentException("batchSize must be positive: " + batchSize);
+        }
+        if (linger == null || linger.isNegative()) {
+            throw new IllegalArgumentException("linger must be non-negative: " + linger);
+        }
+        if (compressionType == null || compressionType.isBlank()) {
+            throw new IllegalArgumentException("compressionType must not be blank");
+        }
+        if (acks == null || acks.isBlank()) {
+            throw new IllegalArgumentException("acks must not be blank");
+        }
+        if (controlConsumerConcurrency <= 0) {
+            throw new IllegalArgumentException(
+                    "controlConsumerConcurrency must be positive: " + controlConsumerConcurrency);
         }
     }
 }

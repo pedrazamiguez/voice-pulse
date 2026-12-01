@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: routing-handoff-service
+  reactor:
+    context-propagation: auto
   datasource:
     url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/voicepulse}
     username: ${POSTGRES_USER:voicepulse}
@@ -22,6 +24,11 @@ spring:
 
 voicepulse:
   routing:
+    observability:
+      metrics-refresh-interval: ${ROUTING_METRICS_REFRESH_INTERVAL:5s}
+    tracing:
+      enabled: ${OTEL_TRACING_ENABLED:true}
+      slow-span-threshold: ${OTEL_TAIL_SAMPLING_SLOW_SPAN_THRESHOLD:100ms}
     ticket-intent-topic: ${KAFKA_TICKET_INTENT_TOPIC:telephony.tickets.intent}
     call-control-topic: ${KAFKA_CALL_CONTROL_TOPIC:telephony.calls.control}
     consumer-group: ${ROUTING_KAFKA_CONSUMER_GROUP:routing-handoff-workers}
@@ -40,12 +47,20 @@ voicepulse:
       operation-timeout: ${ROUTING_REDIS_OPERATION_TIMEOUT:5s}
     kafka:
       enabled: ${ROUTING_KAFKA_ENABLED:true}
-      concurrency: ${ROUTING_KAFKA_CONCURRENCY:3}
+      concurrency: ${ROUTING_KAFKA_CONCURRENCY:6}
       auto-offset-reset: ${ROUTING_KAFKA_AUTO_OFFSET_RESET:earliest}
       send-timeout: ${ROUTING_KAFKA_SEND_TIMEOUT:5s}
       retry-backoff: ${ROUTING_KAFKA_RETRY_BACKOFF:500ms}
       max-retries: ${ROUTING_KAFKA_MAX_RETRIES:2}
       dlq-topic: ${ROUTING_KAFKA_DLQ_TOPIC:telephony.calls.dlq}
+      tuning:
+        producer-batch-size: ${ROUTING_KAFKA_PRODUCER_BATCH_SIZE:32768}
+        producer-linger: ${ROUTING_KAFKA_PRODUCER_LINGER:5ms}
+        producer-buffer-memory: ${ROUTING_KAFKA_PRODUCER_BUFFER_MEMORY:33554432}
+        producer-compression-type: ${ROUTING_KAFKA_PRODUCER_COMPRESSION:lz4}
+        consumer-max-poll-records: ${ROUTING_KAFKA_CONSUMER_MAX_POLL_RECORDS:250}
+        consumer-fetch-min-bytes: ${ROUTING_KAFKA_CONSUMER_FETCH_MIN_BYTES:1024}
+        consumer-fetch-max-wait: ${ROUTING_KAFKA_CONSUMER_FETCH_MAX_WAIT:25ms}
       topics:
         ticket-intent:
           partitions: ${ROUTING_KAFKA_TICKET_INTENT_PARTITIONS:6}
@@ -56,3 +71,32 @@ voicepulse:
         dlq:
           partitions: ${ROUTING_KAFKA_DLQ_PARTITIONS:3}
           replicas: ${ROUTING_KAFKA_DLQ_REPLICAS:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        voicepulse: true
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      type: w3c
+    baggage:
+      remote-fields:
+        - callId
+      correlation:
+        fields:
+          - callId
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${OTEL_TRACING_EXPORT_ENABLED:false}

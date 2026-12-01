@@ -1,0 +1,16 @@
+.git
+.github
+.idea
+.vscode
+.cache
+.agents
+.claude
+**/target
+graphify-out
+docs
+observability
+scripts
+*.md
+.env
+.env.*
+docker-compose*.yml

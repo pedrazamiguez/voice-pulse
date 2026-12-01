@@ -34,6 +34,7 @@ import com.voicepulse.conversation.domain.vad.TurnPhase;
 import com.voicepulse.conversation.infrastructure.kafka.producer.KafkaCallControlDispatcher;
 import com.voicepulse.conversation.infrastructure.kafka.sequence.MonotonicSequenceVerifier;
 import com.voicepulse.conversation.infrastructure.kafka.sequence.SequenceVerificationMetrics;
+import com.voicepulse.conversation.infrastructure.metrics.MeteringCallControlDispatcherDecorator;
 import com.voicepulse.gateway.infrastructure.config.GatewayKafkaConfiguration;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFrameDispatcher;
 import com.voicepulse.gateway.infrastructure.kafka.KafkaAudioFramePublisher;
@@ -111,9 +112,16 @@ import org.testcontainers.utility.DockerImageName;
             "voicepulse.conversation.ai.mode=mock",
             "voicepulse.gateway.audio-publisher=kafka",
             "voicepulse.gateway.kafka.topic=telephony.calls.raw",
+            "voicepulse.gateway.kafka.control-topic=telephony.calls.control",
+            "voicepulse.gateway.kafka.consumer-group=edge-gateway-control-workers",
             "voicepulse.gateway.kafka.send-timeout=5s",
             "voicepulse.gateway.kafka.buffer-memory=33554432",
             "voicepulse.gateway.kafka.max-block-timeout=5s",
+            "voicepulse.gateway.kafka.batch-size=65536",
+            "voicepulse.gateway.kafka.linger=5ms",
+            "voicepulse.gateway.kafka.compression-type=lz4",
+            "voicepulse.gateway.kafka.acks=1",
+            "voicepulse.gateway.kafka.control-consumer-concurrency=1",
             "spring.autoconfigure.exclude=",
             "voicepulse.kafka.topics.raw.name=telephony.calls.raw",
             "voicepulse.kafka.topics.raw.partitions=12",
@@ -272,7 +280,10 @@ class EndToEndConversationDialogIntegrationTest {
                     + " Mid-stream Barge-In -> Ticket compilation & Kafka TicketFormFilledEvent")
     void fullSkyWayAirlinesDialogue_verifiesVadAcousticConfirmationBargeInAndTicketCompilation() {
         assertThat(processAudioChunkUseCase).isSameAs(progressConversationUseCase);
-        assertThat(callControlDispatcher).isInstanceOf(KafkaCallControlDispatcher.class);
+        assertThat(callControlDispatcher)
+                .isInstanceOf(MeteringCallControlDispatcherDecorator.class);
+        assertThat(((MeteringCallControlDispatcherDecorator) callControlDispatcher).delegate())
+                .isInstanceOf(KafkaCallControlDispatcher.class);
 
         CallId callId = CallId.generate();
         Instant t0 = Instant.parse("2026-11-10T15:00:00Z");

@@ -41,7 +41,7 @@ class RoutingKafkaPropertiesTest {
                         RoutingKafkaProperties props =
                                 context.getBean(RoutingKafkaProperties.class);
                         assertThat(props.enabled()).isTrue();
-                        assertThat(props.concurrency()).isEqualTo(3);
+                        assertThat(props.concurrency()).isEqualTo(6);
                         assertThat(props.autoOffsetReset()).isEqualTo("earliest");
                         assertThat(props.sendTimeout()).isEqualTo(Duration.ofSeconds(5));
                         assertThat(props.retryBackoff()).isEqualTo(Duration.ofMillis(500));

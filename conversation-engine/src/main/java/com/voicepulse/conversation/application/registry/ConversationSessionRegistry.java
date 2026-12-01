@@ -20,9 +20,9 @@ import org.springframework.stereotype.Component;
 public class ConversationSessionRegistry {
 
     private final ConcurrentHashMap<CallId, ConversationSession> sessions =
-            new ConcurrentHashMap<>();
+            new ConcurrentHashMap<>(4096);
     private final ConcurrentHashMap<CallId, TrailingSilenceEvaluator> trailingSilenceEvaluators =
-            new ConcurrentHashMap<>();
+            new ConcurrentHashMap<>(4096);
 
     /**
      * Atomically retrieves or initializes a conversation session for the given call identifier.

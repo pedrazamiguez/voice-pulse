@@ -4,6 +4,8 @@ import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.inbound.IngestAudioChunkUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
 import com.voicepulse.gateway.infrastructure.registry.ConcurrentSessionRegistry;
+import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceBridge;
+import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceSession;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
 import com.voicepulse.shared.model.CallSessionId;
@@ -38,6 +40,7 @@ public class AudioWebSocketHandler implements WebSocketHandler {
     private final @NonNull ManageCallSessionUseCase manageCallSessionUseCase;
     private final @NonNull ConcurrentSessionRegistry sessionRegistry;
     private final @NonNull WebSocketCallUriParser uriParser;
+    private final @NonNull WebSocketTraceBridge traceBridge;
 
     @Override
     public Mono<Void> handle(WebSocketSession session) {
@@ -71,6 +74,7 @@ public class AudioWebSocketHandler implements WebSocketHandler {
         }
 
         AtomicLong sequenceCounter = new AtomicLong(0L);
+        WebSocketTraceSession traceSession = traceBridge.startSession(session, sessionId);
         Flux<WebSocketMessage> outboundFlux = sessionRegistry.registerSession(sessionId, session);
 
         Mono<Void> inbound =
@@ -78,7 +82,11 @@ public class AudioWebSocketHandler implements WebSocketHandler {
                         .concatMap(
                                 message ->
                                         processMessage(
-                                                session, sessionId, sequenceCounter, message))
+                                                session,
+                                                sessionId,
+                                                traceSession,
+                                                sequenceCounter,
+                                                message))
                         .doOnError(
                                 err ->
                                         log.error(
@@ -89,7 +97,7 @@ public class AudioWebSocketHandler implements WebSocketHandler {
                         .doFinally(
                                 signalType -> {
                                     handleSessionTermination(sessionId, signalType);
-                                    sessionRegistry.unregisterSession(sessionId);
+                                    sessionRegistry.remove(sessionId);
                                 });
 
         Mono<Void> outbound =
@@ -104,15 +112,26 @@ public class AudioWebSocketHandler implements WebSocketHandler {
         return Mono.when(inbound, outbound)
                 .doOnError(
                         err -> log.error("WebSocket handler error for callId {}", sessionId, err))
-                .doFinally(signalType -> sessionRegistry.unregisterSession(sessionId));
+                .doFinally(
+                        signalType -> {
+                            traceBridge.closeSession(traceSession);
+                            sessionRegistry.remove(sessionId);
+                        });
     }
 
     private Mono<Void> processMessage(
             WebSocketSession session,
             CallSessionId sessionId,
+            WebSocketTraceSession traceSession,
             AtomicLong sequenceCounter,
             WebSocketMessage message) {
         if (message.getType() != WebSocketMessage.Type.BINARY) {
+            NettyBufferReleaser.release(message);
+            return Mono.empty();
+        }
+
+        if (sessionRegistry.isBackpressurePaused(sessionId)) {
+            log.debug("Dropping inbound audio frame under backpressure: callId={}", sessionId);
             NettyBufferReleaser.release(message);
             return Mono.empty();
         }
@@ -138,7 +157,8 @@ public class AudioWebSocketHandler implements WebSocketHandler {
             AudioChunk chunk =
                     new AudioChunk(
                             sessionId, seq, Instant.now(), pcmData, AudioFormat.PCM_16KHZ_MONO);
-            ingestAudioChunkUseCase.ingestAudioChunk(chunk);
+            traceBridge.runInFrameScope(
+                    traceSession, seq, () -> ingestAudioChunkUseCase.ingestAudioChunk(chunk));
             return Mono.empty();
         } catch (Exception ex) {
             log.error("Error processing audio frame for session {}", sessionId, ex);

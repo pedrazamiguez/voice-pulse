@@ -1,22 +1,39 @@
 package com.voicepulse.gateway.infrastructure.echo;
 
 import com.voicepulse.shared.model.CallSessionId;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import lombok.extern.slf4j.Slf4j;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Component;
 
 /**
  * Thread-safe telemetry tracker accumulating real-time latency and frame sequencing metrics across
  * active loopback audio call sessions.
  */
-@Slf4j
 @Component
 public class EchoLatencyTracker {
 
-    private final ConcurrentHashMap<CallSessionId, SessionTelemetry> sessionTrackers =
+    private final ConcurrentHashMap<CallSessionId, EchoSessionTelemetry> sessionTrackers =
             new ConcurrentHashMap<>();
+    private final AtomicLong cumulativeFrames = new AtomicLong(0L);
+    private final AtomicReference<Timer> rttTimer = new AtomicReference<>();
+
+    /**
+     * Attaches a Micrometer {@link MeterRegistry} to record loopback echo round-trip latency.
+     *
+     * @param meterRegistry Micrometer registry
+     */
+    public void attachMeterRegistry(MeterRegistry meterRegistry) {
+        Objects.requireNonNull(meterRegistry, "meterRegistry cannot be null");
+        rttTimer.set(
+                Timer.builder("voicepulse_echo_rtt_seconds")
+                        .description("Round-trip latency distribution for loopback audio echo")
+                        .register(meterRegistry));
+    }
 
     /**
      * Records a newly echoed audio frame for the given call session.
@@ -28,8 +45,13 @@ public class EchoLatencyTracker {
     public void record(CallSessionId sessionId, long sequenceNumber, long rttMicros) {
         Objects.requireNonNull(sessionId, "sessionId cannot be null");
         sessionTrackers
-                .computeIfAbsent(sessionId, id -> new SessionTelemetry())
+                .computeIfAbsent(sessionId, id -> new EchoSessionTelemetry())
                 .record(sequenceNumber, rttMicros);
+        cumulativeFrames.incrementAndGet();
+        Timer timer = rttTimer.get();
+        if (timer != null) {
+            timer.record(Math.max(0L, rttMicros), TimeUnit.MICROSECONDS);
+        }
     }
 
     /**
@@ -40,11 +62,29 @@ public class EchoLatencyTracker {
      */
     public EchoLatencyMetrics getMetrics(CallSessionId sessionId) {
         Objects.requireNonNull(sessionId, "sessionId cannot be null");
-        SessionTelemetry tracker = sessionTrackers.get(sessionId);
+        EchoSessionTelemetry tracker = sessionTrackers.get(sessionId);
         if (tracker == null) {
             return EchoLatencyMetrics.empty();
         }
         return tracker.snapshot();
+    }
+
+    /**
+     * Returns the current number of active echo sessions tracked.
+     *
+     * @return active echo session count
+     */
+    public int activeSessionCount() {
+        return sessionTrackers.size();
+    }
+
+    /**
+     * Returns the cumulative count of echoed frames across all sessions.
+     *
+     * @return cumulative echoed frame count
+     */
+    public long totalEchoedFrames() {
+        return cumulativeFrames.get();
     }
 
     /**
@@ -60,53 +100,6 @@ public class EchoLatencyTracker {
     /** Clears all session telemetry across all tracked call sessions. */
     public void clear() {
         sessionTrackers.clear();
-    }
-
-    /** Thread-safe telemetry accumulator for per-session latency metrics. */
-    private static final class SessionTelemetry {
-        private final AtomicLong totalFrames = new AtomicLong(0L);
-        private final AtomicLong totalMicros = new AtomicLong(0L);
-        private final AtomicLong lastMicros = new AtomicLong(0L);
-        private final AtomicLong minMicros = new AtomicLong(Long.MAX_VALUE);
-        private final AtomicLong maxMicros = new AtomicLong(0L);
-        private final AtomicLong lastSeq = new AtomicLong(-1L);
-        private final AtomicLong discontinuities = new AtomicLong(0L);
-
-        void record(long sequenceNumber, long rttMicros) {
-            long prevSeq = lastSeq.getAndSet(sequenceNumber);
-            if (prevSeq >= 0 && sequenceNumber != prevSeq + 1) {
-                discontinuities.incrementAndGet();
-                log.warn(
-                        "Sequence discontinuity detected: expected seq={}, received seq={}",
-                        prevSeq + 1,
-                        sequenceNumber);
-            }
-
-            totalFrames.incrementAndGet();
-            totalMicros.addAndGet(rttMicros);
-            lastMicros.set(rttMicros);
-
-            minMicros.accumulateAndGet(rttMicros, Math::min);
-            maxMicros.accumulateAndGet(rttMicros, Math::max);
-        }
-
-        EchoLatencyMetrics snapshot() {
-            long frames = totalFrames.get();
-            if (frames == 0) {
-                return EchoLatencyMetrics.empty();
-            }
-            long last = lastMicros.get();
-            long min = minMicros.get();
-            long max = maxMicros.get();
-            double avgMs = (totalMicros.get() / (double) frames) / 1000.0;
-            return new EchoLatencyMetrics(
-                    last,
-                    last / 1000.0,
-                    (min == Long.MAX_VALUE) ? 0L : min,
-                    max,
-                    avgMs,
-                    frames,
-                    discontinuities.get());
-        }
+        cumulativeFrames.set(0L);
     }
 }

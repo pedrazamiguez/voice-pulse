@@ -19,3 +19,9 @@ voicepulse:
       enabled: false
     kafka:
       enabled: false
+
+management:
+  otlp:
+    tracing:
+      export:
+        enabled: false

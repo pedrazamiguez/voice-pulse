@@ -43,7 +43,7 @@ public class ConversationKafkaTopicConfiguration {
         return buildTopic(topicProperties.dlq());
     }
 
-    private static NewTopic buildTopic(KafkaTopicProperties.TopicConfig config) {
+    private static NewTopic buildTopic(KafkaTopicSpec config) {
         TopicBuilder builder =
                 TopicBuilder.name(config.name())
                         .partitions(config.partitions())

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.voicepulse.gateway.domain.ports.inbound.IngestAudioChunkUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
 import com.voicepulse.gateway.infrastructure.registry.ConcurrentSessionRegistry;
+import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceBridge;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +28,8 @@ class WebSocketConfigurationTest {
     @Mock private ConcurrentSessionRegistry sessionRegistry;
 
     @Mock private WebSocketCallUriParser uriParser;
+
+    @Mock private WebSocketTraceBridge traceBridge;
 
     @Mock private OperatorAudioWebSocketHandler operatorAudioHandler;
 

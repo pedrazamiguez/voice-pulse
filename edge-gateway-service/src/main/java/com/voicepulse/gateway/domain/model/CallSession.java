@@ -7,6 +7,7 @@ import com.voicepulse.shared.model.CallSessionId;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Pure domain aggregate managing call session lifecycle transitions and monotonic frame ordering.
@@ -15,7 +16,7 @@ import java.util.Optional;
  */
 public class CallSession {
 
-    private final Object lock = new Object();
+    private final ReentrantLock lock = new ReentrantLock();
     private final CallSessionId id;
     private final Instant createdAt;
     private CallSessionState state;
@@ -45,7 +46,8 @@ public class CallSession {
      * @throws IllegalArgumentException if session ID does not match
      */
     public void acceptChunk(AudioChunk chunk) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(chunk, "chunk cannot be null");
 
             if (!this.id.equals(chunk.sessionId())) {
@@ -81,6 +83,8 @@ public class CallSession {
             } else if (this.state instanceof CallSessionState.Bridged) {
                 // Keep Bridged state intact while advancing sequence and activity timestamp
             }
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -92,7 +96,8 @@ public class CallSession {
      * @param bridgedAt timestamp of reroute activation
      */
     public void rerouteToOperator(String operatorId, String bridgeEndpoint, Instant bridgedAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             if (operatorId == null || operatorId.isBlank()) {
                 throw new IllegalArgumentException("operatorId cannot be null or blank");
             }
@@ -122,21 +127,29 @@ public class CallSession {
 
             this.lastActivityAt = bridgedAt;
             this.state = new CallSessionState.Bridged(operatorId, bridgeEndpoint, bridgedAt);
+        } finally {
+            lock.unlock();
         }
     }
 
     public boolean isBridged() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return this.state instanceof CallSessionState.Bridged;
+        } finally {
+            lock.unlock();
         }
     }
 
     public Optional<String> bridgedOperatorId() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             if (this.state instanceof CallSessionState.Bridged bridged) {
                 return Optional.of(bridged.operatorId());
             }
             return Optional.empty();
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -147,7 +160,8 @@ public class CallSession {
      * @param disconnectedAt timestamp of disconnection
      */
     public void terminate(DisconnectReason reason, Instant disconnectedAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(reason, "reason cannot be null");
             Objects.requireNonNull(disconnectedAt, "disconnectedAt cannot be null");
 
@@ -157,6 +171,8 @@ public class CallSession {
 
             this.lastActivityAt = disconnectedAt;
             this.state = new CallSessionState.Disconnected(disconnectedAt, reason);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -169,20 +185,29 @@ public class CallSession {
     }
 
     public CallSessionState state() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return state;
+        } finally {
+            lock.unlock();
         }
     }
 
     public long lastSequenceNumber() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return lastSequenceNumber;
+        } finally {
+            lock.unlock();
         }
     }
 
     public Instant lastActivityAt() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return lastActivityAt;
+        } finally {
+            lock.unlock();
         }
     }
 }

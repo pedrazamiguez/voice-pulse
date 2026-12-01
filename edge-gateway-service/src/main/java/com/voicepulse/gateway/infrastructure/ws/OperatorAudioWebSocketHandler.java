@@ -2,9 +2,12 @@ package com.voicepulse.gateway.infrastructure.ws;
 
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceBridge;
+import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceSession;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallSessionId;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +37,7 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
     private final @NonNull BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
     private final @NonNull CallBridgeRegistry callBridgeRegistry;
     private final @NonNull OperatorAudioUriParser uriParser;
+    private final @NonNull WebSocketTraceBridge traceBridge;
 
     @Override
     public Mono<Void> handle(WebSocketSession session) {
@@ -99,6 +103,8 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
         }
 
         OperatorAudioEndpoint endpoint = registered.get();
+        WebSocketTraceSession traceSession = traceBridge.startSession(session, sessionId);
+        AtomicLong sequenceCounter = new AtomicLong(0L);
         log.info(
                 "Operator audio bridge WebSocket connected: callId={}, operatorId={}",
                 sessionId,
@@ -107,7 +113,14 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
         Mono<Void> inbound =
                 session.receive()
                         .concatMap(
-                                message -> processMessage(session, sessionId, operatorId, message))
+                                message ->
+                                        processMessage(
+                                                session,
+                                                sessionId,
+                                                operatorId,
+                                                traceSession,
+                                                sequenceCounter,
+                                                message))
                         .doOnError(
                                 ex ->
                                         log.error(
@@ -132,6 +145,7 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
         return Mono.firstWithSignal(inbound, outbound)
                 .doFinally(
                         signal -> {
+                            traceBridge.closeSession(traceSession);
                             bridgeOperatorAudioUseCase.handleOperatorDisconnected(
                                     sessionId, operatorId);
                             log.info(
@@ -147,6 +161,8 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
             WebSocketSession session,
             CallSessionId sessionId,
             String operatorId,
+            WebSocketTraceSession traceSession,
+            AtomicLong sequenceCounter,
             WebSocketMessage message) {
         if (message.getType() != WebSocketMessage.Type.BINARY) {
             NettyBufferReleaser.release(message);
@@ -172,7 +188,13 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
         try {
             byte[] pcmData = new byte[readableBytes];
             dataBuffer.read(pcmData);
-            bridgeOperatorAudioUseCase.relayOperatorAudio(sessionId, operatorId, pcmData);
+            long seq = sequenceCounter.getAndIncrement();
+            traceBridge.runInFrameScope(
+                    traceSession,
+                    seq,
+                    () ->
+                            bridgeOperatorAudioUseCase.relayOperatorAudio(
+                                    sessionId, operatorId, pcmData));
             return Mono.empty();
         } catch (Exception ex) {
             log.error(

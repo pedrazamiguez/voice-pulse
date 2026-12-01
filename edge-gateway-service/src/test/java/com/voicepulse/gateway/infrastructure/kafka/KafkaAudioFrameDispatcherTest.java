@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.voicepulse.gateway.infrastructure.config.GatewayKafkaProperties;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
+import com.voicepulse.shared.infrastructure.tracing.KafkaHeadersTracePropagator;
 import com.voicepulse.shared.model.AudioFormat;
 import com.voicepulse.shared.model.CallId;
 import java.time.Duration;
@@ -53,8 +54,18 @@ class KafkaAudioFrameDispatcherTest {
                         "edge-gateway-control-workers",
                         TIMEOUT,
                         33554432L,
-                        Duration.ofSeconds(3));
-        dispatcher = new KafkaAudioFrameDispatcher(kafkaTemplate, properties, metricsTracker);
+                        Duration.ofSeconds(3),
+                        65536,
+                        Duration.ofMillis(5),
+                        "lz4",
+                        "1",
+                        4);
+        dispatcher =
+                new KafkaAudioFrameDispatcher(
+                        kafkaTemplate,
+                        properties,
+                        metricsTracker,
+                        KafkaHeadersTracePropagator.noOp());
     }
 
     @Test

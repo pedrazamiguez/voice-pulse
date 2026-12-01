@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-01
+### Added
+- feat(observability): add Actuator Prometheus baseline, Decorator metering, and SLI instrumentation ([#161](https://github.com/pedrazamiguez/voice-pulse/issues/161))
+- feat(observability): add OpenTelemetry distributed tracing across WebSockets, Kafka, and persistence ([#163](https://github.com/pedrazamiguez/voice-pulse/issues/163))
+- feat(infra): containerize full VoicePulse stack with Prometheus, Grafana, and OTel Collector ([#164](https://github.com/pedrazamiguez/voice-pulse/issues/164))
+- feat(load-test): build Gatling 10,000-call concurrent WebSocket load simulation ([#165](https://github.com/pedrazamiguez/voice-pulse/issues/165))
+
+### Changed
+- perf(platform): tune Netty direct memory, Kafka partitioning, and Virtual Thread concurrency under load ([#166](https://github.com/pedrazamiguez/voice-pulse/issues/166))
+- Epic 7: 10,000 Concurrent Calls Load Testing, Observability & Performance Hardening ([#159](https://github.com/pedrazamiguez/voice-pulse/issues/159))
+
+### Tooling & Infrastructure
+- ci(workflows): upgrade GitHub Actions to Node 24 compatible versions ([#184](https://github.com/pedrazamiguez/voice-pulse/issues/184))
+- ci(docs): automate documentation sync to GitHub Wiki ([#182](https://github.com/pedrazamiguez/voice-pulse/issues/182))
+
+### Documentation
+- docs(architecture): publish load benchmark report, CI smoke load gate, and as-built design patterns blueprint ([#167](https://github.com/pedrazamiguez/voice-pulse/issues/167))
+
 ## [0.8.0] - 2026-11-15
 ### Added
 - feat(routing): define pure domain handoff models, ports, and OperatorRerouteSignal ([#142](https://github.com/pedrazamiguez/voice-pulse/issues/142))

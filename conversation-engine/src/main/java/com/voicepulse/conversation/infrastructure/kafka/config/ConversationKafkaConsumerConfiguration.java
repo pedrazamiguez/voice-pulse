@@ -1,7 +1,11 @@
 package com.voicepulse.conversation.infrastructure.kafka.config;
 
+import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
+import com.voicepulse.conversation.infrastructure.kafka.worker.WorkerBackpressureMonitor;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeDeserializer;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -13,6 +17,7 @@ import org.apache.kafka.common.errors.RecordDeserializationException;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,6 +28,8 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.MicrometerConsumerListener;
+import org.springframework.kafka.core.MicrometerProducerListener;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
@@ -40,7 +47,8 @@ import org.springframework.util.backoff.FixedBackOff;
 @EnableConfigurationProperties({
     ConversationKafkaProperties.class,
     KafkaTopicProperties.class,
-    KafkaProperties.class
+    KafkaProperties.class,
+    WorkerBackpressureProperties.class
 })
 @ConditionalOnProperty(
         prefix = "voicepulse.conversation.kafka",
@@ -53,6 +61,9 @@ public class ConversationKafkaConsumerConfiguration {
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull ConversationKafkaProperties conversationProperties;
     private final @NonNull KafkaTopicProperties topicProperties;
+    private final @NonNull WorkerBackpressureProperties workerBackpressureProperties;
+    private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ConsumerFactory<String, Object> audioStreamConsumerFactory() {
@@ -60,6 +71,15 @@ public class ConversationKafkaConsumerConfiguration {
         props.put(ConsumerConfig.GROUP_ID_CONFIG, conversationProperties.consumerGroup());
         props.put(
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, conversationProperties.autoOffsetReset());
+        props.put(
+                ConsumerConfig.MAX_POLL_RECORDS_CONFIG,
+                conversationProperties.consumerMaxPollRecords());
+        props.put(
+                ConsumerConfig.FETCH_MIN_BYTES_CONFIG,
+                conversationProperties.consumerFetchMinBytes());
+        props.put(
+                ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG,
+                (int) conversationProperties.consumerFetchMaxWait().toMillis());
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class);
         props.put(
                 ErrorHandlingDeserializer.KEY_DESERIALIZER_CLASS,
@@ -68,7 +88,11 @@ public class ConversationKafkaConsumerConfiguration {
         props.put(
                 ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS,
                 AudioChunkEnvelopeDeserializer.class.getName());
-        return new DefaultKafkaConsumerFactory<>(props);
+        DefaultKafkaConsumerFactory<String, Object> factory =
+                new DefaultKafkaConsumerFactory<>(props);
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerConsumerListener<>(registry)));
+        return factory;
     }
 
     @Bean
@@ -76,13 +100,20 @@ public class ConversationKafkaConsumerConfiguration {
         Map<String, Object> props = new HashMap<>(kafkaProperties.buildProducerProperties());
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
-        return new DefaultKafkaProducerFactory<>(props);
+        DefaultKafkaProducerFactory<Object, Object> factory =
+                new DefaultKafkaProducerFactory<>(props);
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerProducerListener<>(registry)));
+        return factory;
     }
 
     @Bean
     public KafkaTemplate<Object, Object> dlqKafkaTemplate(
             ProducerFactory<Object, Object> dlqProducerFactory) {
-        return new KafkaTemplate<>(dlqProducerFactory);
+        KafkaTemplate<Object, Object> template = new KafkaTemplate<>(dlqProducerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
     }
 
     @Bean
@@ -114,11 +145,24 @@ public class ConversationKafkaConsumerConfiguration {
         factory.setConsumerFactory(audioStreamConsumerFactory);
         factory.setCommonErrorHandler(kafkaCommonErrorHandler);
         factory.setConcurrency(conversationProperties.concurrency());
+        factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }
 
     @Bean
     public PinnedAudioWorkerPool pinnedAudioWorkerPool() {
-        return new PinnedAudioWorkerPool(conversationProperties.workerPoolSize());
+        return new PinnedAudioWorkerPool(
+                conversationProperties.workerPoolSize(),
+                workerBackpressureProperties.queueCapacity(),
+                workerBackpressureProperties.offerTimeout());
+    }
+
+    @Bean
+    public WorkerBackpressureMonitor workerBackpressureMonitor(
+            CallControlDispatcherPort callControlDispatcher) {
+        return new WorkerBackpressureMonitor(
+                callControlDispatcher,
+                workerBackpressureProperties,
+                conversationProperties.workerPoolSize());
     }
 }

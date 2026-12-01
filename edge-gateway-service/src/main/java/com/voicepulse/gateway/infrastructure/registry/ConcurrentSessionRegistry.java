@@ -2,17 +2,14 @@ package com.voicepulse.gateway.infrastructure.registry;
 
 import com.voicepulse.gateway.domain.model.CallSession;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
+import com.voicepulse.gateway.infrastructure.config.GatewaySessionRegistryProperties;
+import com.voicepulse.gateway.infrastructure.ws.NettyBufferReleaser;
 import com.voicepulse.shared.model.CallSessionId;
-import io.netty.util.ReferenceCountUtil;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.LinkedBlockingQueue;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.io.buffer.DataBuffer;
-import org.springframework.core.io.buffer.DataBufferUtils;
-import org.springframework.core.io.buffer.NettyDataBuffer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
@@ -22,36 +19,50 @@ import reactor.core.publisher.Sinks;
 /**
  * Thread-safe, non-blocking in-memory registry implementing {@link SessionRegistryPort}.
  *
- * <p>Tracks active {@link CallSession} domain aggregates and manages live {@link WebSocketSession}
- * connections alongside outbound reactive message sinks to support bidirectional streaming with
- * backpressure protection and zero direct memory leaks.
+ * <p>Tracks active {@link CallSession} domain aggregates and manages live {@link
+ * CallerWebSocketEndpoint} connections with pre-sized concurrent maps, producer-serialized sinks,
+ * backpressure pause state, and deterministic Netty buffer release on overwrite, drop, and
+ * teardown.
  */
 @Slf4j
 @Component
 public final class ConcurrentSessionRegistry implements SessionRegistryPort {
 
     public static final int DEFAULT_BUFFER_CAPACITY = 8192;
+    private static final int DEFAULT_INITIAL_CAPACITY = 1024;
 
     private final int bufferCapacity;
-    private final ConcurrentHashMap<CallSessionId, CallSession> callSessions =
-            new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<CallSessionId, WebSocketSession> webSocketSessions =
-            new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<CallSessionId, Sinks.Many<WebSocketMessage>> outboundSinks =
-            new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<CallSessionId, Queue<WebSocketMessage>> outboundQueues =
-            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<CallSessionId, CallSession> callSessions;
+    private final ConcurrentHashMap<CallSessionId, CallerWebSocketEndpoint> endpoints;
 
     public ConcurrentSessionRegistry() {
-        this(DEFAULT_BUFFER_CAPACITY);
+        this(DEFAULT_BUFFER_CAPACITY, DEFAULT_INITIAL_CAPACITY);
     }
 
     public ConcurrentSessionRegistry(int bufferCapacity) {
+        this(bufferCapacity, DEFAULT_INITIAL_CAPACITY);
+    }
+
+    @Autowired
+    public ConcurrentSessionRegistry(GatewaySessionRegistryProperties properties) {
+        this(
+                Objects.requireNonNull(properties, "properties cannot be null")
+                        .outboundBufferCapacity(),
+                properties.initialCapacity());
+    }
+
+    public ConcurrentSessionRegistry(int bufferCapacity, int initialCapacity) {
         if (bufferCapacity <= 0) {
             throw new IllegalArgumentException(
                     "bufferCapacity must be strictly positive, was: " + bufferCapacity);
         }
+        if (initialCapacity <= 0) {
+            throw new IllegalArgumentException(
+                    "initialCapacity must be strictly positive, was: " + initialCapacity);
+        }
         this.bufferCapacity = bufferCapacity;
+        this.callSessions = new ConcurrentHashMap<>(initialCapacity);
+        this.endpoints = new ConcurrentHashMap<>(initialCapacity);
     }
 
     public int getBufferCapacity() {
@@ -93,7 +104,8 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
     // --- Outbound WebSocket Transport Registry ---
 
     /**
-     * Registers an active WebSocket session and creates a dedicated bounded outbound sink.
+     * Registers an active WebSocket session and creates a dedicated bounded outbound endpoint,
+     * draining any previously registered endpoint on reconnect to prevent Netty buffer leaks.
      *
      * @param sessionId call identifier
      * @param session live WebSocket session
@@ -104,15 +116,15 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
         validateSessionId(sessionId);
         Objects.requireNonNull(session, "session cannot be null");
 
-        Queue<WebSocketMessage> queue = new LinkedBlockingQueue<>(bufferCapacity);
-        Sinks.Many<WebSocketMessage> sink = Sinks.many().unicast().onBackpressureBuffer(queue);
-
-        webSocketSessions.put(sessionId, session);
-        outboundSinks.put(sessionId, sink);
-        outboundQueues.put(sessionId, queue);
+        CallerWebSocketEndpoint endpoint =
+                new CallerWebSocketEndpoint(sessionId, session, bufferCapacity);
+        CallerWebSocketEndpoint previous = endpoints.put(sessionId, endpoint);
+        if (previous != null) {
+            previous.drainAndComplete();
+        }
 
         log.debug("Registered WebSocket session for callId: {}", sessionId);
-        return sink.asFlux();
+        return endpoint.outboundFlux();
     }
 
     /**
@@ -123,21 +135,11 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
     public void unregisterSession(CallSessionId sessionId) {
         validateSessionId(sessionId);
 
-        webSocketSessions.remove(sessionId);
-        Queue<WebSocketMessage> queue = outboundQueues.remove(sessionId);
-        if (queue != null) {
-            WebSocketMessage message;
-            while ((message = queue.poll()) != null) {
-                releaseMessagePayload(message);
-            }
+        CallerWebSocketEndpoint removed = endpoints.remove(sessionId);
+        if (removed != null) {
+            removed.drainAndComplete();
+            log.debug("Unregistered WebSocket session for callId: {}", sessionId);
         }
-
-        Sinks.Many<WebSocketMessage> sink = outboundSinks.remove(sessionId);
-        if (sink != null) {
-            sink.tryEmitComplete();
-        }
-
-        log.debug("Unregistered WebSocket session for callId: {}", sessionId);
     }
 
     /**
@@ -150,18 +152,11 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
      */
     public int purgeOutboundBuffer(CallSessionId sessionId) {
         validateSessionId(sessionId);
-        Queue<WebSocketMessage> queue = outboundQueues.get(sessionId);
-        if (queue == null) {
+        CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
+        if (endpoint == null) {
             return 0;
         }
-
-        int purgedCount = 0;
-        WebSocketMessage message;
-        while ((message = queue.poll()) != null) {
-            releaseMessagePayload(message);
-            purgedCount++;
-        }
-
+        int purgedCount = endpoint.purgeOutboundBuffer();
         log.debug("Purged {} queued outbound messages for callId: {}", purgedCount, sessionId);
         return purgedCount;
     }
@@ -174,7 +169,8 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
      */
     public Optional<WebSocketSession> getSession(CallSessionId sessionId) {
         validateSessionId(sessionId);
-        return Optional.ofNullable(webSocketSessions.get(sessionId));
+        CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
+        return endpoint != null ? Optional.of(endpoint.session()) : Optional.empty();
     }
 
     /**
@@ -188,23 +184,49 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
         validateSessionId(sessionId);
         Objects.requireNonNull(message, "message cannot be null");
 
-        Sinks.Many<WebSocketMessage> sink = outboundSinks.get(sessionId);
-        if (sink == null) {
-            releaseMessagePayload(message);
+        CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
+        if (endpoint == null) {
+            NettyBufferReleaser.release(message);
             return false;
         }
 
-        Sinks.EmitResult result = sink.tryEmitNext(message);
+        Sinks.EmitResult result = endpoint.tryEmitNext(message);
         if (result.isFailure()) {
             log.warn(
                     "Failed to emit outbound message for callId {}: emitResult={}",
                     sessionId,
                     result);
-            releaseMessagePayload(message);
+            NettyBufferReleaser.release(message);
             return false;
         }
 
         return true;
+    }
+
+    /**
+     * Updates the backpressure pause state for an active session endpoint.
+     *
+     * @param sessionId call identifier
+     * @param paused true to pause inbound audio ingestion, false to resume
+     */
+    public void setBackpressurePaused(CallSessionId sessionId, boolean paused) {
+        validateSessionId(sessionId);
+        CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
+        if (endpoint != null) {
+            endpoint.setBackpressurePaused(paused);
+        }
+    }
+
+    /**
+     * Returns whether the given call session is currently paused due to downstream backpressure.
+     *
+     * @param sessionId call identifier
+     * @return true if paused, false otherwise
+     */
+    public boolean isBackpressurePaused(CallSessionId sessionId) {
+        validateSessionId(sessionId);
+        CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
+        return endpoint != null && endpoint.isBackpressurePaused();
     }
 
     /**
@@ -215,7 +237,7 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
      */
     public boolean hasWebSocketSession(CallSessionId sessionId) {
         validateSessionId(sessionId);
-        return webSocketSessions.containsKey(sessionId);
+        return endpoints.containsKey(sessionId);
     }
 
     /**
@@ -224,22 +246,10 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
      * @return active WebSocket session count
      */
     public int activeWebSocketSessionCount() {
-        return webSocketSessions.size();
+        return endpoints.size();
     }
 
     private void validateSessionId(CallSessionId sessionId) {
         Objects.requireNonNull(sessionId, "sessionId cannot be null");
-    }
-
-    private void releaseMessagePayload(WebSocketMessage message) {
-        if (message == null || message.getPayload() == null) {
-            return;
-        }
-        DataBuffer dataBuffer = message.getPayload();
-        if (dataBuffer instanceof NettyDataBuffer nettyDataBuffer) {
-            ReferenceCountUtil.release(nettyDataBuffer.getNativeBuffer());
-        } else {
-            DataBufferUtils.release(dataBuffer);
-        }
     }
 }

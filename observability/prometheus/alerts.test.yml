@@ -1,0 +1,89 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 5s
+
+tests:
+  - interval: 5s
+    input_series:
+      - series: 'kafka_consumergroup_lag{topic="telephony.calls.raw", consumergroup="conversation-engine-workers", partition="0"}'
+        values: '650x10'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: HighConsumerLag
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: HighConsumerLag
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: voicepulse
+              topic: telephony.calls.raw
+              consumergroup: conversation-engine-workers
+            exp_annotations:
+              summary: "High Kafka consumer lag detected on telephony.calls.raw"
+              description: "Kafka consumer lag exceeded 500 messages for 30s (current value: 650). Scale conversation-engine consumer replicas or inspect partition skew."
+
+  - interval: 5s
+    input_series:
+      - series: 'kafka_consumergroup_lag{topic="telephony.calls.raw", consumergroup="conversation-engine-workers", partition="0"}'
+        values: '100x10'
+    alert_rule_test:
+      - eval_time: 40s
+        alertname: HighConsumerLag
+        exp_alerts: []
+
+  - interval: 5s
+    input_series:
+      - series: 'jvm_buffer_total_capacity_bytes{id="direct", job="edge-gateway-service"}'
+        values: '450000000x10'
+      - series: 'jvm_buffer_total_capacity_bytes{id="direct", job="conversation-engine"}'
+        values: '150000000x10'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: NettyDirectMemoryLeak
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: edge-gateway-service
+              id: direct
+              job: edge-gateway-service
+            exp_annotations:
+              summary: "Netty direct memory above 80% threshold on edge-gateway-service"
+              description: "Direct buffer capacity reached 4.5e+08 bytes on edge-gateway-service for 30s. Inspect unreleased ByteBuf instances and drain affected instance."
+
+  - interval: 5s
+    input_series:
+      - series: 'voicepulse_ttfa_seconds_bucket{le="0.2"}'
+        values: '0+0x20'
+      - series: 'voicepulse_ttfa_seconds_bucket{le="0.5"}'
+        values: '0+0x20'
+      - series: 'voicepulse_ttfa_seconds_bucket{le="1.0"}'
+        values: '0+10x20'
+      - series: 'voicepulse_ttfa_seconds_bucket{le="+Inf"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 1m10s
+        alertname: TTFADegradation
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: conversation-engine
+            exp_annotations:
+              summary: "Time-to-First-Audio p95 exceeded 500ms"
+              description: "VoicePulse p95 TTFA latency is 975ms (> 500ms) for 1m. Check LLM inference and external TTS/STT latencies."
+
+  - interval: 5s
+    input_series:
+      - series: 'voicepulse_audio_frames_dropped_total{reason="out_of_order"}'
+        values: '0+50x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ExcessiveAudioDrops
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: conversation-engine
+            exp_annotations:
+              summary: "Excessive audio frame drops (> 5/s)"
+              description: "Audio frame drop rate is 10 frames/s for 15s. Check client network stability and Kafka partition ordering."

@@ -1,5 +1,6 @@
 package com.voicepulse.routing.infrastructure.ws;
 
+import com.voicepulse.shared.infrastructure.tracing.ContextPropagatingExecutor;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,7 +22,8 @@ public class VirtualThreadTaskOffloader implements DisposableBean {
     private final Scheduler virtualThreadScheduler;
 
     public VirtualThreadTaskOffloader() {
-        this.executorService = Executors.newVirtualThreadPerTaskExecutor();
+        this.executorService =
+                ContextPropagatingExecutor.wrap(Executors.newVirtualThreadPerTaskExecutor());
         this.virtualThreadScheduler =
                 Schedulers.fromExecutorService(this.executorService, "operator-console-vt");
     }

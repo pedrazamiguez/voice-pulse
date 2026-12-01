@@ -1,0 +1,171 @@
+include:
+  - docker-compose.infra.yml
+
+services:
+  edge-gateway-service:
+    build:
+      context: .
+      dockerfile: edge-gateway-service/Dockerfile
+    container_name: voicepulse-edge-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: voicepulse-kafka:29092
+      GATEWAY_ID: gw-01
+      GATEWAY_NETTY_WORKER_THREADS: "8"
+      GATEWAY_NETTY_DIRECT_ARENAS: "8"
+      GATEWAY_SESSION_INITIAL_CAPACITY: "16384"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+      OTEL_TRACING_EXPORT_ENABLED: "true"
+      OTEL_TRACING_SAMPLING_PROBABILITY: "1.0"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    depends_on:
+      voicepulse-kafka:
+        condition: service_healthy
+      voicepulse-kafka-init:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
+    networks:
+      - voicepulse-net
+
+  conversation-engine:
+    build:
+      context: .
+      dockerfile: conversation-engine/Dockerfile
+    container_name: voicepulse-conversation-engine
+    ports:
+      - "8081:8081"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: voicepulse-kafka:29092
+      AI_MODE: mock
+      CONVERSATION_KAFKA_CONCURRENCY: "12"
+      CONVERSATION_WORKER_POOL_SIZE: "24"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+      OTEL_TRACING_EXPORT_ENABLED: "true"
+      OTEL_TRACING_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      voicepulse-kafka:
+        condition: service_healthy
+      voicepulse-kafka-init:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
+    networks:
+      - voicepulse-net
+
+  routing-handoff-service:
+    build:
+      context: .
+      dockerfile: routing-handoff-service/Dockerfile
+    container_name: voicepulse-routing-handoff
+    ports:
+      - "8082:8082"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: voicepulse-kafka:29092
+      POSTGRES_URL: jdbc:postgresql://voicepulse-postgres:5432/voicepulse
+      POSTGRES_USER: voicepulse
+      POSTGRES_PASSWORD: voicepulse
+      REDIS_HOST: voicepulse-redis
+      REDIS_PORT: "6379"
+      GATEWAY_WS_BASE_URL: ws://edge-gateway-service:8080
+      ROUTING_KAFKA_CONCURRENCY: "6"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+      OTEL_TRACING_EXPORT_ENABLED: "true"
+      OTEL_TRACING_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      voicepulse-kafka:
+        condition: service_healthy
+      voicepulse-kafka-init:
+        condition: service_completed_successfully
+      voicepulse-postgres:
+        condition: service_healthy
+      voicepulse-redis:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    networks:
+      - voicepulse-net
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.119.0
+    container_name: voicepulse-otel-collector
+    command:
+      - --config=/etc/otelcol-contrib/config.yaml
+    volumes:
+      - ./observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8888:8888"
+      - "8889:8889"
+      - "13133:13133"
+    depends_on:
+      voicepulse-kafka:
+        condition: service_healthy
+    networks:
+      - voicepulse-net
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: voicepulse-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      otel-collector:
+        condition: service_started
+    networks:
+      - voicepulse-net
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: voicepulse-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:-voicepulse}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    networks:
+      - voicepulse-net
+
+volumes:
+  prometheus_data:
+    name: voicepulse_prometheus_data
+  grafana_data:
+    name: voicepulse_grafana_data
+
+networks:
+  voicepulse-net:
+    name: voicepulse-network
+    driver: bridge

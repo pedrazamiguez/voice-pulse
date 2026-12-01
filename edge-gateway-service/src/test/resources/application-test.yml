@@ -8,3 +8,9 @@ spring:
 voicepulse:
   gateway:
     audio-publisher: loopback
+
+management:
+  otlp:
+    tracing:
+      export:
+        enabled: false

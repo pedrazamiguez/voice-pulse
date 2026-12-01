@@ -25,7 +25,9 @@ public class ArchitectureTest extends AbstractArchitectureTest {
                         "com.fasterxml.jackson..",
                         "jakarta.persistence..",
                         "javax.persistence..",
-                        "lombok..")
+                        "lombok..",
+                        "io.micrometer..",
+                        "io.opentelemetry..")
                 .allowEmptyShould(true)
                 .check(classes);
     }

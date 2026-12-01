@@ -1,7 +1,10 @@
 package com.voicepulse.routing.infrastructure.kafka.config;
 
 import com.voicepulse.routing.infrastructure.config.RoutingProperties;
+import com.voicepulse.routing.infrastructure.metrics.MeteringTicketIntentRecordInterceptor;
 import com.voicepulse.shared.infrastructure.kafka.serializer.TicketFormFilledEventDeserializer;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -13,6 +16,7 @@ import org.apache.kafka.common.errors.RecordDeserializationException;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,6 +27,8 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.MicrometerConsumerListener;
+import org.springframework.kafka.core.MicrometerProducerListener;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
@@ -39,6 +45,7 @@ import org.springframework.util.backoff.FixedBackOff;
 @Configuration
 @EnableConfigurationProperties({
     RoutingKafkaProperties.class,
+    RoutingKafkaTuningProperties.class,
     RoutingProperties.class,
     KafkaProperties.class
 })
@@ -52,7 +59,10 @@ public class RoutingKafkaConsumerConfiguration {
 
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull RoutingKafkaProperties routingKafkaProperties;
+    private final @NonNull RoutingKafkaTuningProperties tuningProperties;
     private final @NonNull RoutingProperties routingProperties;
+    private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
+    private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
     @Bean
     public ConsumerFactory<String, Object> routingTicketIntentConsumerFactory() {
@@ -60,6 +70,12 @@ public class RoutingKafkaConsumerConfiguration {
         props.put(ConsumerConfig.GROUP_ID_CONFIG, routingProperties.consumerGroup());
         props.put(
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, routingKafkaProperties.autoOffsetReset());
+        props.put(
+                ConsumerConfig.MAX_POLL_RECORDS_CONFIG, tuningProperties.consumerMaxPollRecords());
+        props.put(ConsumerConfig.FETCH_MIN_BYTES_CONFIG, tuningProperties.consumerFetchMinBytes());
+        props.put(
+                ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG,
+                (int) tuningProperties.consumerFetchMaxWait().toMillis());
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class);
         props.put(
                 ErrorHandlingDeserializer.KEY_DESERIALIZER_CLASS,
@@ -68,7 +84,11 @@ public class RoutingKafkaConsumerConfiguration {
         props.put(
                 ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS,
                 TicketFormFilledEventDeserializer.class.getName());
-        return new DefaultKafkaConsumerFactory<>(props);
+        DefaultKafkaConsumerFactory<String, Object> factory =
+                new DefaultKafkaConsumerFactory<>(props);
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerConsumerListener<>(registry)));
+        return factory;
     }
 
     @Bean
@@ -77,13 +97,20 @@ public class RoutingKafkaConsumerConfiguration {
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
         props.put(ProducerConfig.ACKS_CONFIG, "all");
-        return new DefaultKafkaProducerFactory<>(props);
+        DefaultKafkaProducerFactory<Object, Object> factory =
+                new DefaultKafkaProducerFactory<>(props);
+        meterRegistryProvider.ifAvailable(
+                registry -> factory.addListener(new MicrometerProducerListener<>(registry)));
+        return factory;
     }
 
     @Bean
     public KafkaTemplate<Object, Object> routingDlqKafkaTemplate(
             ProducerFactory<Object, Object> routingDlqProducerFactory) {
-        return new KafkaTemplate<>(routingDlqProducerFactory);
+        KafkaTemplate<Object, Object> template = new KafkaTemplate<>(routingDlqProducerFactory);
+        template.setObservationEnabled(true);
+        observationRegistryProvider.ifAvailable(template::setObservationRegistry);
+        return template;
     }
 
     @Bean
@@ -121,6 +148,11 @@ public class RoutingKafkaConsumerConfiguration {
         factory.setConsumerFactory(routingTicketIntentConsumerFactory);
         factory.setCommonErrorHandler(routingKafkaCommonErrorHandler);
         factory.setConcurrency(routingKafkaProperties.concurrency());
+        factory.getContainerProperties().setObservationEnabled(true);
+        meterRegistryProvider.ifAvailable(
+                registry ->
+                        factory.setRecordInterceptor(
+                                new MeteringTicketIntentRecordInterceptor(registry)));
         return factory;
     }
 }

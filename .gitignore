@@ -51,6 +51,7 @@ docker-compose.override.yml
 ### Python & Local RAG ###
 .cache/
 graphify-out/
+.wiki/
 __pycache__/
 *.py[cod]
 *$py.class
