@@ -34,4 +34,37 @@ public record SyntheticPcmFrame(
     public byte[] pcmBytes() {
         return Arrays.copyOf(pcmBytes, pcmBytes.length);
     }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof SyntheticPcmFrame that)) {
+            return false;
+        }
+        return durationMs == that.durationMs
+                && kind == that.kind
+                && format.equals(that.format)
+                && Arrays.equals(pcmBytes, that.pcmBytes);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Objects.hash(kind, format, durationMs);
+        return 31 * result + Arrays.hashCode(pcmBytes);
+    }
+
+    @Override
+    public String toString() {
+        return "SyntheticPcmFrame[kind="
+                + kind
+                + ", format="
+                + format
+                + ", durationMs="
+                + durationMs
+                + ", pcmBytes="
+                + Arrays.toString(pcmBytes)
+                + "]";
+    }
 }

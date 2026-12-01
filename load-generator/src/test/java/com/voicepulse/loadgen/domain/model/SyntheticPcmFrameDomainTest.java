@@ -28,6 +28,20 @@ class SyntheticPcmFrameDomainTest {
         byte[] readCopy = frame.pcmBytes();
         readCopy[639] = 0;
         assertThat(frame.pcmBytes()[639]).isEqualTo((byte) -7);
+
+        byte[] equalBytes = new byte[640];
+        equalBytes[0] = 42;
+        equalBytes[639] = -7;
+        SyntheticPcmFrame equalFrame =
+                new SyntheticPcmFrame(
+                        PcmFrameKind.SPEECH_BURST, AudioFormat.PCM_16KHZ_MONO, 20, equalBytes);
+        SyntheticPcmFrame differentFrame =
+                new SyntheticPcmFrame(
+                        PcmFrameKind.SILENCE_FLOOR, AudioFormat.PCM_16KHZ_MONO, 20, equalBytes);
+
+        assertThat(frame).isEqualTo(equalFrame).hasSameHashCodeAs(equalFrame);
+        assertThat(frame).isNotEqualTo(differentFrame).isNotEqualTo("not-a-frame");
+        assertThat(frame.toString()).contains("SPEECH_BURST", "durationMs=20");
     }
 
     @Test
