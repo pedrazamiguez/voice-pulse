@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra doctor clean ai-setup rag-index test-rag test-changelog knowledge-update sonar roadmap-status
+.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -147,6 +147,11 @@ test-rag: ## Run RAG unit and integration tests
 	@printf "$(YELLOW)⏳ Running RAG verification test suite...$(NC)\n"
 	@uv run scripts/test_rag.py
 	@printf "$(GREEN)✅ RAG tests passed.$(NC)\n"
+
+test-wiki: ## Run GitHub Wiki sync unit and smoke tests
+	@printf "$(YELLOW)⏳ Running Wiki sync test suite...$(NC)\n"
+	@python3 -m unittest scripts/test_sync_wiki.py -v
+	@printf "$(GREEN)✅ Wiki sync tests passed.$(NC)\n"
 
 test-changelog: ## Run Node.js changelog and release automation unit tests
 	@printf "$(YELLOW)⏳ Running changelog & release automation test suite...$(NC)\n"

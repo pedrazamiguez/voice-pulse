@@ -1,0 +1,65 @@
+name: Sync Documentation to GitHub Wiki
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/**'
+      - 'scripts/sync_wiki.py'
+      - 'scripts/test_sync_wiki.py'
+      - '.github/workflows/sync-wiki.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-wiki
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-wiki:
+    name: Sync docs/ to GitHub Wiki
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run Wiki sync unit & smoke tests
+        run: python3 -m unittest scripts/test_sync_wiki.py -v
+
+      - name: Checkout GitHub Wiki repository
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: .wiki
+          token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Mirror docs/ into .wiki/
+        run: |
+          python3 scripts/sync_wiki.py \
+            --docs-dir docs \
+            --wiki-dir .wiki \
+            --repo-root . \
+            --repo "${{ github.repository }}" \
+            --branch main
+
+      - name: Commit and push Wiki changes if dirty
+        working-directory: .wiki
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Wiki is already up to date. Nothing to commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "docs(wiki): sync from docs/ (${GITHUB_SHA::7})"
+          git push
