@@ -3,6 +3,7 @@ package com.voicepulse.conversation.infrastructure.kafka.sequence;
 import com.voicepulse.shared.model.CallId;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -14,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class SessionSequenceTracker {
 
+    private final ReentrantLock lock = new ReentrantLock();
     private final CallId callId;
     private final AtomicLong lastSeq = new AtomicLong(-1L);
     private final AtomicLong totalFrames = new AtomicLong(0L);
@@ -39,75 +41,82 @@ public class SessionSequenceTracker {
      * @param sequenceNumber sequence number of the incoming audio frame
      * @return sequence validation outcome
      */
-    public synchronized SequenceValidationResult verify(long sequenceNumber) {
-        if (sequenceNumber < 0) {
-            throw new IllegalArgumentException(
-                    "sequenceNumber cannot be negative: " + sequenceNumber);
-        }
+    public SequenceValidationResult verify(long sequenceNumber) {
+        lock.lock();
+        try {
+            if (sequenceNumber < 0) {
+                throw new IllegalArgumentException(
+                        "sequenceNumber cannot be negative: " + sequenceNumber);
+            }
 
-        totalFrames.incrementAndGet();
-        long prevSeq = lastSeq.get();
+            totalFrames.incrementAndGet();
+            long prevSeq = lastSeq.get();
 
-        if (prevSeq < 0) {
-            // First frame of the session
-            lastSeq.set(sequenceNumber);
-            if (sequenceNumber == 0L) {
+            if (prevSeq < 0) {
+                // First frame of the session
+                lastSeq.set(sequenceNumber);
+                if (sequenceNumber == 0L) {
+                    validFrames.incrementAndGet();
+                    return new SequenceValidationResult.Valid(callId, sequenceNumber);
+                }
+
+                // Initial frame arrived with sequence > 0 (prior initial frames lost)
+                long missing = sequenceNumber;
+                gapCount.incrementAndGet();
+                missingFrames.addAndGet(missing);
+                log.warn(
+                        "Initial sequence gap detected: callId={}, expectedSeq=0, receivedSeq={},"
+                                + " missingFrames={}",
+                        callId,
+                        sequenceNumber,
+                        missing);
+                return new SequenceValidationResult.GapDetected(
+                        callId, sequenceNumber, 0L, missing);
+            }
+
+            if (sequenceNumber == prevSeq + 1) {
+                lastSeq.set(sequenceNumber);
                 validFrames.incrementAndGet();
                 return new SequenceValidationResult.Valid(callId, sequenceNumber);
             }
 
-            // Initial frame arrived with sequence > 0 (prior initial frames lost)
-            long missing = sequenceNumber;
+            if (sequenceNumber == prevSeq) {
+                duplicateCount.incrementAndGet();
+                log.warn(
+                        "Duplicate audio frame detected: callId={}, sequenceNumber={}",
+                        callId,
+                        sequenceNumber);
+                return new SequenceValidationResult.Duplicate(callId, sequenceNumber);
+            }
+
+            if (sequenceNumber < prevSeq) {
+                outOfOrderCount.incrementAndGet();
+                log.warn(
+                        "Out-of-order audio frame detected: callId={}, receivedSeq={}, lastSeq={}",
+                        callId,
+                        sequenceNumber,
+                        prevSeq);
+                return new SequenceValidationResult.OutOfOrder(callId, sequenceNumber, prevSeq);
+            }
+
+            // sequenceNumber > prevSeq + 1 (Gap / Dropped frames)
+            long expected = prevSeq + 1;
+            long missing = sequenceNumber - expected;
+            lastSeq.set(sequenceNumber);
             gapCount.incrementAndGet();
             missingFrames.addAndGet(missing);
             log.warn(
-                    "Initial sequence gap detected: callId={}, expectedSeq=0, receivedSeq={},"
+                    "Sequence gap detected: callId={}, expectedSeq={}, receivedSeq={},"
                             + " missingFrames={}",
                     callId,
+                    expected,
                     sequenceNumber,
                     missing);
-            return new SequenceValidationResult.GapDetected(callId, sequenceNumber, 0L, missing);
+            return new SequenceValidationResult.GapDetected(
+                    callId, sequenceNumber, expected, missing);
+        } finally {
+            lock.unlock();
         }
-
-        if (sequenceNumber == prevSeq + 1) {
-            lastSeq.set(sequenceNumber);
-            validFrames.incrementAndGet();
-            return new SequenceValidationResult.Valid(callId, sequenceNumber);
-        }
-
-        if (sequenceNumber == prevSeq) {
-            duplicateCount.incrementAndGet();
-            log.warn(
-                    "Duplicate audio frame detected: callId={}, sequenceNumber={}",
-                    callId,
-                    sequenceNumber);
-            return new SequenceValidationResult.Duplicate(callId, sequenceNumber);
-        }
-
-        if (sequenceNumber < prevSeq) {
-            outOfOrderCount.incrementAndGet();
-            log.warn(
-                    "Out-of-order audio frame detected: callId={}, receivedSeq={}, lastSeq={}",
-                    callId,
-                    sequenceNumber,
-                    prevSeq);
-            return new SequenceValidationResult.OutOfOrder(callId, sequenceNumber, prevSeq);
-        }
-
-        // sequenceNumber > prevSeq + 1 (Gap / Dropped frames)
-        long expected = prevSeq + 1;
-        long missing = sequenceNumber - expected;
-        lastSeq.set(sequenceNumber);
-        gapCount.incrementAndGet();
-        missingFrames.addAndGet(missing);
-        log.warn(
-                "Sequence gap detected: callId={}, expectedSeq={}, receivedSeq={},"
-                        + " missingFrames={}",
-                callId,
-                expected,
-                sequenceNumber,
-                missing);
-        return new SequenceValidationResult.GapDetected(callId, sequenceNumber, expected, missing);
     }
 
     /**

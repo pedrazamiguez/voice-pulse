@@ -3,7 +3,10 @@ package com.voicepulse.conversation.infrastructure.kafka.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
+import com.voicepulse.conversation.infrastructure.kafka.worker.WorkerBackpressureMonitor;
+import java.time.Duration;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.config.TopicConfig;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +26,7 @@ class ConversationKafkaConsumerConfigurationTest {
             new ApplicationContextRunner()
                     .withInitializer(new ConfigDataApplicationContextInitializer())
                     .withPropertyValues("spring.kafka.admin.auto-create=false")
+                    .withBean(CallControlDispatcherPort.class, () -> envelope -> {})
                     .withConfiguration(
                             AutoConfigurations.of(
                                     KafkaAutoConfiguration.class,
@@ -38,9 +42,10 @@ class ConversationKafkaConsumerConfigurationTest {
                     ConversationKafkaProperties properties =
                             context.getBean(ConversationKafkaProperties.class);
                     assertThat(properties.consumerGroup()).isEqualTo("conversation-engine-workers");
-                    assertThat(properties.concurrency()).isEqualTo(3);
+                    assertThat(properties.concurrency()).isEqualTo(12);
                     assertThat(properties.autoOffsetReset()).isEqualTo("earliest");
-                    assertThat(properties.workerPoolSize()).isEqualTo(8);
+                    assertThat(properties.workerPoolSize()).isEqualTo(24);
+                    assertThat(context).hasSingleBean(WorkerBackpressureMonitor.class);
 
                     assertThat(context).hasBean("audioStreamConsumerFactory");
                     assertThat(context).hasBean("dlqProducerFactory");
@@ -141,11 +146,31 @@ class ConversationKafkaConsumerConfigurationTest {
     @Test
     @DisplayName("Invalid non-positive worker pool size fails fast with IllegalArgumentException")
     void whenInvalidWorkerPoolSize_failsFast() {
-        assertThatThrownBy(() -> new ConversationKafkaProperties(true, "grp", 3, "earliest", 0))
+        assertThatThrownBy(
+                        () ->
+                                new ConversationKafkaProperties(
+                                        true,
+                                        "grp",
+                                        3,
+                                        "earliest",
+                                        0,
+                                        250,
+                                        1024,
+                                        Duration.ofMillis(25)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("workerPoolSize must be positive");
 
-        assertThatThrownBy(() -> new ConversationKafkaProperties(true, "grp", 3, "earliest", -5))
+        assertThatThrownBy(
+                        () ->
+                                new ConversationKafkaProperties(
+                                        true,
+                                        "grp",
+                                        3,
+                                        "earliest",
+                                        -5,
+                                        250,
+                                        1024,
+                                        Duration.ofMillis(25)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("workerPoolSize must be positive");
     }

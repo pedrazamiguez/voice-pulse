@@ -52,6 +52,11 @@ public class GatewayKafkaConfiguration {
         props.put(
                 ProducerConfig.MAX_BLOCK_MS_CONFIG,
                 (int) gatewayKafkaProperties.maxBlockTimeout().toMillis());
+        props.put(ProducerConfig.BATCH_SIZE_CONFIG, gatewayKafkaProperties.batchSize());
+        props.put(
+                ProducerConfig.LINGER_MS_CONFIG, (int) gatewayKafkaProperties.linger().toMillis());
+        props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, gatewayKafkaProperties.compressionType());
+        props.put(ProducerConfig.ACKS_CONFIG, gatewayKafkaProperties.acks());
         DefaultKafkaProducerFactory<String, AudioChunkEnvelope> factory =
                 new DefaultKafkaProducerFactory<>(props);
         meterRegistryProvider.ifAvailable(

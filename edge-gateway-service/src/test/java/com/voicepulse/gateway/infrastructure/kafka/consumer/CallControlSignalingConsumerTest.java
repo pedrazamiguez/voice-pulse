@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.shared.event.BackpressureSignal;
@@ -32,6 +33,8 @@ class CallControlSignalingConsumerTest {
 
     @Mock private BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
 
+    @Mock private ApplyBackpressureUseCase applyBackpressureUseCase;
+
     @InjectMocks private CallControlSignalingConsumer consumer;
 
     @Test
@@ -49,9 +52,10 @@ class CallControlSignalingConsumerTest {
     }
 
     @Test
-    @DisplayName("onCallControlRecord ignores non-barge-in control envelopes")
-    void ignoresNonBargeInEnvelopes() {
+    @DisplayName("onCallControlRecord delegates BackpressureSignal to ApplyBackpressureUseCase")
+    void delegatesBackpressureSignal() {
         CallId callId = CallId.generate();
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
         BackpressureSignal backpressure =
                 new BackpressureSignal(callId, 5L, Instant.now(), true, 85);
         ConsumerRecord<String, CallControlEnvelope> record =
@@ -59,6 +63,7 @@ class CallControlSignalingConsumerTest {
 
         consumer.onCallControlRecord(record);
 
+        verify(applyBackpressureUseCase).applyBackpressure(sessionId, true, 85);
         verify(interruptPlaybackUseCase, never()).interruptPlayback(any());
     }
 

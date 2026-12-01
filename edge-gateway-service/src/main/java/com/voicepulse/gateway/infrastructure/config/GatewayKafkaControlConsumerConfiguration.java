@@ -55,6 +55,7 @@ public class GatewayKafkaControlConsumerConfiguration {
         ConcurrentKafkaListenerContainerFactory<String, CallControlEnvelope> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(callControlConsumerFactory);
+        factory.setConcurrency(gatewayKafkaProperties.controlConsumerConcurrency());
         factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }

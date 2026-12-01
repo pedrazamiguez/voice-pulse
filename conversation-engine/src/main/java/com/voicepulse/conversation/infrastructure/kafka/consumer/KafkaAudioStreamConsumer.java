@@ -4,6 +4,7 @@ import com.voicepulse.conversation.domain.ports.inbound.ProcessAudioChunkUseCase
 import com.voicepulse.conversation.infrastructure.kafka.sequence.MonotonicSequenceVerifier;
 import com.voicepulse.conversation.infrastructure.kafka.sequence.SequenceValidationResult;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
+import com.voicepulse.conversation.infrastructure.kafka.worker.WorkerBackpressureMonitor;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallId;
@@ -38,6 +39,7 @@ public class KafkaAudioStreamConsumer {
 
     private final @NonNull MonotonicSequenceVerifier sequenceVerifier;
     private final @NonNull PinnedAudioWorkerPool workerPool;
+    private final @NonNull WorkerBackpressureMonitor backpressureMonitor;
     private final @NonNull ProcessAudioChunkUseCase processAudioChunkUseCase;
 
     private final AtomicInteger processedChunksCount = new AtomicInteger(0);
@@ -70,6 +72,12 @@ public class KafkaAudioStreamConsumer {
         if (validationResult.shouldDispatch()) {
             AudioChunk chunk = envelope.toAudioChunk();
             workerPool.dispatch(callId, () -> processAudioChunkUseCase.processAudioChunk(chunk));
+            int stripeIndex = workerPool.getWorkerIndex(callId);
+            backpressureMonitor.evaluateAndSignal(
+                    callId,
+                    stripeIndex,
+                    workerPool.queueDepth(stripeIndex),
+                    workerPool.queueCapacity());
         } else {
             log.warn(
                     "Dropping audio chunk for callId={}: seq={}, result={}",

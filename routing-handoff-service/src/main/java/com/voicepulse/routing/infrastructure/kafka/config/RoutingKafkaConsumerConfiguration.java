@@ -45,6 +45,7 @@ import org.springframework.util.backoff.FixedBackOff;
 @Configuration
 @EnableConfigurationProperties({
     RoutingKafkaProperties.class,
+    RoutingKafkaTuningProperties.class,
     RoutingProperties.class,
     KafkaProperties.class
 })
@@ -58,6 +59,7 @@ public class RoutingKafkaConsumerConfiguration {
 
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull RoutingKafkaProperties routingKafkaProperties;
+    private final @NonNull RoutingKafkaTuningProperties tuningProperties;
     private final @NonNull RoutingProperties routingProperties;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
     private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
@@ -68,6 +70,12 @@ public class RoutingKafkaConsumerConfiguration {
         props.put(ConsumerConfig.GROUP_ID_CONFIG, routingProperties.consumerGroup());
         props.put(
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, routingKafkaProperties.autoOffsetReset());
+        props.put(
+                ConsumerConfig.MAX_POLL_RECORDS_CONFIG, tuningProperties.consumerMaxPollRecords());
+        props.put(ConsumerConfig.FETCH_MIN_BYTES_CONFIG, tuningProperties.consumerFetchMinBytes());
+        props.put(
+                ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG,
+                (int) tuningProperties.consumerFetchMaxWait().toMillis());
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class);
         props.put(
                 ErrorHandlingDeserializer.KEY_DESERIALIZER_CLASS,

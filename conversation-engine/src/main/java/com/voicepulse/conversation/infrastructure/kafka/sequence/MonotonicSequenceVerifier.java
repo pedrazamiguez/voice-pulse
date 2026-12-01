@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 public class MonotonicSequenceVerifier {
 
     private final ConcurrentHashMap<CallId, SessionSequenceTracker> sessionTrackers =
-            new ConcurrentHashMap<>();
+            new ConcurrentHashMap<>(4096);
 
     private final AtomicLong globalTotalFrames = new AtomicLong(0L);
     private final AtomicLong globalValidFrames = new AtomicLong(0L);

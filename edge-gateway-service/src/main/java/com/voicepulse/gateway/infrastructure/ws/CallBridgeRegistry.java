@@ -6,7 +6,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.socket.WebSocketMessage;
@@ -19,17 +18,19 @@ import reactor.core.publisher.Sinks;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class CallBridgeRegistry {
 
     private static final String SESSION_ID_NULL_MSG = "sessionId cannot be null";
 
-    private final @NonNull GatewayBridgeProperties properties;
+    private final GatewayBridgeProperties properties;
+    private final ConcurrentHashMap<CallSessionId, String> activeAssignments;
+    private final ConcurrentHashMap<CallSessionId, OperatorAudioEndpoint> connectedOperators;
 
-    private final ConcurrentHashMap<CallSessionId, String> activeAssignments =
-            new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<CallSessionId, OperatorAudioEndpoint> connectedOperators =
-            new ConcurrentHashMap<>();
+    public CallBridgeRegistry(@NonNull GatewayBridgeProperties properties) {
+        this.properties = Objects.requireNonNull(properties, "properties cannot be null");
+        this.activeAssignments = new ConcurrentHashMap<>(properties.initialCapacity());
+        this.connectedOperators = new ConcurrentHashMap<>(properties.initialCapacity());
+    }
 
     /**
      * Records an active operator assignment for the given call session.

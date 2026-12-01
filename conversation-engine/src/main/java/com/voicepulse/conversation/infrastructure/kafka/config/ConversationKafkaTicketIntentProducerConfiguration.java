@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
@@ -26,11 +27,16 @@ import org.springframework.kafka.core.ProducerFactory;
  * envelopes to {@code telephony.tickets.intent}.
  */
 @Configuration
-@EnableConfigurationProperties({KafkaProperties.class, KafkaTopicProperties.class})
+@EnableConfigurationProperties({
+    KafkaProperties.class,
+    KafkaTopicProperties.class,
+    ConversationKafkaProducerProperties.class
+})
 @RequiredArgsConstructor
 public class ConversationKafkaTicketIntentProducerConfiguration {
 
     private final @NonNull KafkaProperties kafkaProperties;
+    private final @NonNull ConversationKafkaProducerProperties producerProperties;
     private final @NonNull ObjectProvider<ObjectMapper> objectMapperProvider;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
     private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
@@ -38,6 +44,12 @@ public class ConversationKafkaTicketIntentProducerConfiguration {
     @Bean
     public ProducerFactory<String, TicketFormFilledEvent> ticketIntentProducerFactory() {
         Map<String, Object> props = new HashMap<>(kafkaProperties.buildProducerProperties());
+        props.put(ProducerConfig.ACKS_CONFIG, producerProperties.acks());
+        props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, producerProperties.enableIdempotence());
+        props.put(ProducerConfig.BATCH_SIZE_CONFIG, producerProperties.batchSize());
+        props.put(ProducerConfig.LINGER_MS_CONFIG, (int) producerProperties.linger().toMillis());
+        props.put(ProducerConfig.BUFFER_MEMORY_CONFIG, producerProperties.bufferMemory());
+        props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, producerProperties.compressionType());
         ObjectMapper mapper =
                 objectMapperProvider.getIfAvailable(KafkaJsonCodecProvider::objectMapper);
         DefaultKafkaProducerFactory<String, TicketFormFilledEvent> factory =

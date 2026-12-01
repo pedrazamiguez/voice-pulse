@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
@@ -25,11 +26,16 @@ import org.springframework.kafka.core.ProducerFactory;
  * signaling messages to {@code telephony.calls.control}.
  */
 @Configuration
-@EnableConfigurationProperties({KafkaProperties.class, KafkaTopicProperties.class})
+@EnableConfigurationProperties({
+    KafkaProperties.class,
+    KafkaTopicProperties.class,
+    ConversationKafkaProducerProperties.class
+})
 @RequiredArgsConstructor
 public class ConversationKafkaControlProducerConfiguration {
 
     private final @NonNull KafkaProperties kafkaProperties;
+    private final @NonNull ConversationKafkaProducerProperties producerProperties;
     private final @NonNull ObjectMapper objectMapper;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
     private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
@@ -37,6 +43,12 @@ public class ConversationKafkaControlProducerConfiguration {
     @Bean
     public ProducerFactory<String, CallControlEnvelope> callControlProducerFactory() {
         Map<String, Object> props = new HashMap<>(kafkaProperties.buildProducerProperties());
+        props.put(ProducerConfig.ACKS_CONFIG, producerProperties.acks());
+        props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, producerProperties.enableIdempotence());
+        props.put(ProducerConfig.BATCH_SIZE_CONFIG, producerProperties.batchSize());
+        props.put(ProducerConfig.LINGER_MS_CONFIG, (int) producerProperties.linger().toMillis());
+        props.put(ProducerConfig.BUFFER_MEMORY_CONFIG, producerProperties.bufferMemory());
+        props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, producerProperties.compressionType());
         DefaultKafkaProducerFactory<String, CallControlEnvelope> factory =
                 new DefaultKafkaProducerFactory<>(
                         props,

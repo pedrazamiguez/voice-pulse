@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-storm load-test
+.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-storm load-test
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -138,6 +138,9 @@ lint-observability: ## Validate Compose, Prometheus rules, OTel Collector, and G
 
 verify-stack: ## Verify health, Actuator metrics, Prometheus targets, and Grafana provisioning
 	@./scripts/verify-stack.sh
+
+verify-perf: ## Run performance hardening checks (PARANOID leak detection, VT pinning, and optional soak metrics)
+	@./scripts/verify-perf-hardening.sh
 
 doctor: ## Diagnose developer environment (Java 21, Maven Wrapper, Docker, uv, Git)
 	@printf "\n$(CYAN)VoicePulse — Environment Diagnostics$(NC)\n"

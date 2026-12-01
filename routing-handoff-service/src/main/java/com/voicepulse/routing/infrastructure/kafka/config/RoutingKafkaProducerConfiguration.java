@@ -31,6 +31,7 @@ import org.springframework.kafka.core.ProducerFactory;
 @Configuration
 @EnableConfigurationProperties({
     RoutingKafkaProperties.class,
+    RoutingKafkaTuningProperties.class,
     RoutingProperties.class,
     KafkaProperties.class
 })
@@ -43,6 +44,7 @@ import org.springframework.kafka.core.ProducerFactory;
 public class RoutingKafkaProducerConfiguration {
 
     private final @NonNull KafkaProperties kafkaProperties;
+    private final @NonNull RoutingKafkaTuningProperties tuningProperties;
     private final @NonNull ObjectProvider<ObjectMapper> objectMapperProvider;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
     private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
@@ -52,6 +54,13 @@ public class RoutingKafkaProducerConfiguration {
         Map<String, Object> props = new HashMap<>(kafkaProperties.buildProducerProperties());
         props.put(ProducerConfig.ACKS_CONFIG, "all");
         props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        props.put(ProducerConfig.BATCH_SIZE_CONFIG, tuningProperties.producerBatchSize());
+        props.put(
+                ProducerConfig.LINGER_MS_CONFIG,
+                (int) tuningProperties.producerLinger().toMillis());
+        props.put(ProducerConfig.BUFFER_MEMORY_CONFIG, tuningProperties.producerBufferMemory());
+        props.put(
+                ProducerConfig.COMPRESSION_TYPE_CONFIG, tuningProperties.producerCompressionType());
         ObjectMapper mapper =
                 objectMapperProvider.getIfAvailable(KafkaJsonCodecProvider::objectMapper);
         DefaultKafkaProducerFactory<String, CallControlEnvelope> factory =

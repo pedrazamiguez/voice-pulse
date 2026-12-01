@@ -3,6 +3,7 @@ package com.voicepulse.gateway.infrastructure.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
+import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.gateway.infrastructure.kafka.consumer.CallControlSignalingConsumer;
@@ -28,6 +29,9 @@ class GatewayKafkaControlConsumerConfigurationTest {
                                     KafkaAutoConfiguration.class,
                                     GatewayKafkaControlConsumerConfiguration.class))
                     .withBean(InterruptPlaybackUseCase.class, () -> sessionId -> {})
+                    .withBean(
+                            ApplyBackpressureUseCase.class,
+                            () -> (sessionId, pauseRequested, fillRatio) -> {})
                     .withBean(
                             BridgeOperatorAudioUseCase.class,
                             () ->

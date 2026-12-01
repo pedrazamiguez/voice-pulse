@@ -7,7 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.voicepulse.conversation.infrastructure.kafka.config.KafkaTopicProperties;
-import com.voicepulse.conversation.infrastructure.kafka.config.KafkaTopicProperties.TopicConfig;
+import com.voicepulse.conversation.infrastructure.kafka.config.KafkaTopicSpec;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.model.CallId;
@@ -46,15 +46,16 @@ class KafkaCallControlDispatcherTest {
 
     @BeforeEach
     void setUp() {
-        TopicConfig raw =
-                new TopicConfig("telephony.calls.raw", 12, (short) 1, Duration.ofHours(1), null);
-        TopicConfig control =
-                new TopicConfig(CONTROL_TOPIC, 12, (short) 1, Duration.ofHours(1), null);
-        TopicConfig ticketsIntent =
-                new TopicConfig(
+        KafkaTopicSpec raw =
+                new KafkaTopicSpec("telephony.calls.raw", 12, (short) 1, Duration.ofHours(1), null);
+        KafkaTopicSpec control =
+                new KafkaTopicSpec(CONTROL_TOPIC, 12, (short) 1, Duration.ofHours(1), null);
+        KafkaTopicSpec ticketsIntent =
+                new KafkaTopicSpec(
                         "telephony.tickets.intent", 6, (short) 1, Duration.ofHours(168), null);
-        TopicConfig dlq =
-                new TopicConfig("telephony.calls.dlq", 3, (short) 1, Duration.ofHours(336), null);
+        KafkaTopicSpec dlq =
+                new KafkaTopicSpec(
+                        "telephony.calls.dlq", 3, (short) 1, Duration.ofHours(336), null);
         topicProperties = new KafkaTopicProperties(raw, control, ticketsIntent, dlq);
 
         dispatcher = new KafkaCallControlDispatcher(kafkaTemplate, topicProperties);

@@ -38,7 +38,7 @@ COPY --from=builder --chown=voicepulse:voicepulse /workspace/extracted/applicati
 USER voicepulse
 EXPOSE 8081
 
-ENV JAVA_OPTS="-XX:MaxDirectMemorySize=256m -Djdk.tracePinnedThreads=short"
+ENV JAVA_OPTS="-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:MaxDirectMemorySize=256m -Djdk.tracePinnedThreads=short"
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=25s --retries=5 \
     CMD curl -fsS http://localhost:8081/actuator/health || exit 1
