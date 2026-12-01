@@ -9,6 +9,7 @@ COPY shared-kernel/pom.xml shared-kernel/pom.xml
 COPY edge-gateway-service/pom.xml edge-gateway-service/pom.xml
 COPY conversation-engine/pom.xml conversation-engine/pom.xml
 COPY routing-handoff-service/pom.xml routing-handoff-service/pom.xml
+COPY load-generator/pom.xml load-generator/pom.xml
 
 RUN ./mvnw -B -pl edge-gateway-service -am dependency:go-offline
 

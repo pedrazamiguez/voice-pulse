@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status
+.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-storm load-test
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -17,6 +17,26 @@ RED    := \033[0;31m
 NC     := \033[0m
 
 MVN    := ./mvnw
+
+LOAD_PROFILE               ?= smoke
+LOAD_HOST                  ?= localhost
+LOAD_PORT                  ?= 8080
+LOAD_TLS                   ?= false
+LOAD_AWAIT_ECHO            ?= false
+LOAD_FRAME_INTERVAL_MS     ?= 20
+LOAD_CALLERS               ?=
+LOAD_RAMP_SECONDS          ?=
+LOAD_CALL_DURATION_SECONDS ?=
+
+LOAD_JVM_ARGS = \
+	-Dvoicepulse.load.gateway.host=$(LOAD_HOST) \
+	-Dvoicepulse.load.gateway.port=$(LOAD_PORT) \
+	-Dvoicepulse.load.gateway.tls=$(LOAD_TLS) \
+	-Dvoicepulse.load.await-echo=$(LOAD_AWAIT_ECHO) \
+	-Dvoicepulse.load.frame-interval-ms=$(LOAD_FRAME_INTERVAL_MS) \
+	$(if $(LOAD_CALLERS),-Dvoicepulse.load.concurrent-callers=$(LOAD_CALLERS)) \
+	$(if $(LOAD_RAMP_SECONDS),-Dvoicepulse.load.ramp-seconds=$(LOAD_RAMP_SECONDS)) \
+	$(if $(LOAD_CALL_DURATION_SECONDS),-Dvoicepulse.load.call-duration-seconds=$(LOAD_CALL_DURATION_SECONDS))
 
 help: ## Display available targets
 	@printf "\n$(CYAN)VoicePulse — Developer CLI$(NC)\n\n"
@@ -205,4 +225,22 @@ sonar: ## Run SonarQube analysis locally (uses .env.local or SONAR_HOST_URL & SO
 
 roadmap-status: ## Display executive progress briefing, platform capabilities & test guidance
 	@./scripts/roadmap-status.sh
+
+load-smoke: ## Run Gatling WebSocket smoke load test (200 concurrent callers)
+	@printf "$(YELLOW)⏳ Running Gatling smoke load simulation against $(LOAD_HOST):$(LOAD_PORT)...$(NC)\n"
+	@$(MVN) -pl load-generator test-compile gatling:test \
+		-Dvoicepulse.load.profile=smoke $(LOAD_JVM_ARGS)
+	@printf "$(GREEN)✅ Gatling smoke simulation passed.$(NC)\n"
+
+load-storm: ## Run Gatling WebSocket 10,000-call storm-surge load test
+	@printf "$(YELLOW)⏳ Running Gatling 10,000-call storm-surge simulation against $(LOAD_HOST):$(LOAD_PORT)...$(NC)\n"
+	@$(MVN) -pl load-generator test-compile gatling:test \
+		-Dvoicepulse.load.profile=storm_surge $(LOAD_JVM_ARGS)
+	@printf "$(GREEN)✅ Gatling storm-surge simulation passed.$(NC)\n"
+
+load-test: ## Run configurable Gatling load test (LOAD_PROFILE=$(LOAD_PROFILE))
+	@printf "$(YELLOW)⏳ Running Gatling load simulation (profile=$(LOAD_PROFILE)) against $(LOAD_HOST):$(LOAD_PORT)...$(NC)\n"
+	@$(MVN) -pl load-generator test-compile gatling:test \
+		-Dvoicepulse.load.profile=$(LOAD_PROFILE) $(LOAD_JVM_ARGS)
+	@printf "$(GREEN)✅ Gatling load simulation passed.$(NC)\n"
 
