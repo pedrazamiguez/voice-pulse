@@ -40,7 +40,8 @@ class SyntheticPcmFrameDomainTest {
                         PcmFrameKind.SILENCE_FLOOR, AudioFormat.PCM_16KHZ_MONO, 20, equalBytes);
 
         assertThat(frame).isEqualTo(equalFrame).hasSameHashCodeAs(equalFrame);
-        assertThat(frame).isNotEqualTo(differentFrame).isNotEqualTo("not-a-frame");
+        assertThat(frame).isNotEqualTo(differentFrame);
+        assertThat(frame.equals("not-a-frame")).isFalse();
         assertThat(frame.toString()).contains("SPEECH_BURST", "durationMs=20");
     }
 
