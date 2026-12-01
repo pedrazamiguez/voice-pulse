@@ -3,7 +3,9 @@ package com.voicepulse.gateway.infrastructure.config;
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
+import com.voicepulse.gateway.domain.ports.outbound.SessionBackpressurePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
+import com.voicepulse.gateway.domain.service.BackpressureControlService;
 import com.voicepulse.gateway.domain.service.CallSessionService;
 import com.voicepulse.gateway.domain.service.OperatorAudioBridgeService;
 import com.voicepulse.gateway.infrastructure.echo.EchoLatencyTracker;
@@ -16,6 +18,7 @@ import com.voicepulse.gateway.infrastructure.ws.WebSocketPlaybackControlAdapter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -27,14 +30,16 @@ import org.springframework.context.annotation.Primary;
 @Configuration
 @EnableConfigurationProperties({
     GatewayBridgeProperties.class,
-    GatewayObservabilityProperties.class
+    GatewayObservabilityProperties.class,
+    GatewaySessionRegistryProperties.class
 })
 public class GatewayDomainConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public ConcurrentSessionRegistry concurrentSessionRegistry() {
-        return new ConcurrentSessionRegistry();
+    public ConcurrentSessionRegistry concurrentSessionRegistry(
+            GatewaySessionRegistryProperties sessionRegistryProperties) {
+        return new ConcurrentSessionRegistry(sessionRegistryProperties);
     }
 
     @Bean
@@ -128,5 +133,14 @@ public class GatewayDomainConfiguration {
             OperatorAudioBridgePort operatorAudioBridgePort) {
         return new OperatorAudioBridgeService(
                 sessionRegistryPort, audioPlaybackControlPort, operatorAudioBridgePort);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(SessionBackpressurePort.class)
+    public BackpressureControlService backpressureControlService(
+            SessionRegistryPort sessionRegistryPort,
+            SessionBackpressurePort sessionBackpressurePort) {
+        return new BackpressureControlService(sessionRegistryPort, sessionBackpressurePort);
     }
 }

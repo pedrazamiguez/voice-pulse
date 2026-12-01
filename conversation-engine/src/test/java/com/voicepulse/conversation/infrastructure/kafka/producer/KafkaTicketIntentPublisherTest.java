@@ -11,7 +11,7 @@ import com.voicepulse.conversation.domain.ports.outbound.TicketIntentPublisherPo
 import com.voicepulse.conversation.infrastructure.fallback.NoOpTicketIntentPublisherPort;
 import com.voicepulse.conversation.infrastructure.kafka.config.ConversationKafkaTicketIntentProducerConfiguration;
 import com.voicepulse.conversation.infrastructure.kafka.config.KafkaTopicProperties;
-import com.voicepulse.conversation.infrastructure.kafka.config.KafkaTopicProperties.TopicConfig;
+import com.voicepulse.conversation.infrastructure.kafka.config.KafkaTopicSpec;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.FlightNumber;
@@ -54,15 +54,16 @@ class KafkaTicketIntentPublisherTest {
 
     @BeforeEach
     void setUp() {
-        TopicConfig raw =
-                new TopicConfig("telephony.calls.raw", 12, (short) 1, Duration.ofHours(1), null);
-        TopicConfig control =
-                new TopicConfig(
+        KafkaTopicSpec raw =
+                new KafkaTopicSpec("telephony.calls.raw", 12, (short) 1, Duration.ofHours(1), null);
+        KafkaTopicSpec control =
+                new KafkaTopicSpec(
                         "telephony.calls.control", 12, (short) 1, Duration.ofHours(1), null);
-        TopicConfig ticketsIntent =
-                new TopicConfig(TICKETS_INTENT_TOPIC, 6, (short) 1, Duration.ofHours(168), null);
-        TopicConfig dlq =
-                new TopicConfig("telephony.calls.dlq", 3, (short) 1, Duration.ofHours(336), null);
+        KafkaTopicSpec ticketsIntent =
+                new KafkaTopicSpec(TICKETS_INTENT_TOPIC, 6, (short) 1, Duration.ofHours(168), null);
+        KafkaTopicSpec dlq =
+                new KafkaTopicSpec(
+                        "telephony.calls.dlq", 3, (short) 1, Duration.ofHours(336), null);
         topicProperties = new KafkaTopicProperties(raw, control, ticketsIntent, dlq);
 
         publisher = new KafkaTicketIntentPublisher(kafkaTemplate, topicProperties);

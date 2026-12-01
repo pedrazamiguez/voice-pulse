@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Pure domain aggregate root orchestrating conversational state transitions, turn counters,
@@ -24,7 +25,7 @@ import java.util.Optional;
  */
 public class ConversationSession {
 
-    private final Object lock = new Object();
+    private final ReentrantLock lock = new ReentrantLock();
     private final CallId callId;
     private final Instant createdAt;
     private final List<ConversationDomainEvent> domainEvents;
@@ -59,7 +60,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if current state is not Connected
      */
     public void greet(Instant greetedAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(greetedAt, "greetedAt cannot be null");
             assertNotTerminated("greet");
 
@@ -69,6 +71,8 @@ public class ConversationSession {
             }
 
             transitionTo(new CallSessionState.Greeting(greetedAt), greetedAt);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -79,7 +83,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if current state does not allow detail collection
      */
     public void promptPassengerDetails(int attemptCount) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             assertNotTerminated("promptPassengerDetails");
 
             if (!(this.state instanceof CallSessionState.Greeting)
@@ -92,6 +97,8 @@ public class ConversationSession {
 
             Instant now = this.lastActivityAt;
             transitionTo(new CallSessionState.CollectingPassengerDetails(attemptCount), now);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -103,7 +110,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if current state is not CollectingPassengerDetails
      */
     public void awaitBookingConfirmation(String transcribedPnr, Instant promptedAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(transcribedPnr, "transcribedPnr cannot be null");
             Objects.requireNonNull(promptedAt, "promptedAt cannot be null");
             assertNotTerminated("awaitBookingConfirmation");
@@ -117,6 +125,8 @@ public class ConversationSession {
             transitionTo(
                     new CallSessionState.AwaitingBookingConfirmation(transcribedPnr, promptedAt),
                     promptedAt);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -131,7 +141,8 @@ public class ConversationSession {
      */
     public void confirmBooking(
             String pnr, String customerName, String flightNumber, Instant triagedAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(pnr, "pnr cannot be null");
             Objects.requireNonNull(customerName, "customerName cannot be null");
             Objects.requireNonNull(flightNumber, "flightNumber cannot be null");
@@ -147,6 +158,8 @@ public class ConversationSession {
                     new CallSessionState.DisruptionTriage(
                             pnr, customerName, flightNumber, triagedAt),
                     triagedAt);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -159,7 +172,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if current state is not AwaitingBookingConfirmation
      */
     public void confirmBooking(CustomerProfile profile, Instant triagedAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(profile, "profile cannot be null");
             Objects.requireNonNull(triagedAt, "triagedAt cannot be null");
             assertNotTerminated("confirmBooking");
@@ -177,6 +191,8 @@ public class ConversationSession {
                             profile.activeItinerary().flightNumber().value(),
                             triagedAt),
                     triagedAt);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -188,7 +204,8 @@ public class ConversationSession {
      * @throws IllegalArgumentException if ticket callId does not match session
      */
     public void attachDisruptionTicket(AirlineDisruptionTicket ticket) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(ticket, "ticket cannot be null");
             assertNotTerminated("attachDisruptionTicket");
 
@@ -202,6 +219,8 @@ public class ConversationSession {
 
             this.disruptionTicket = ticket;
             this.lastActivityAt = ticket.updatedAt();
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -213,7 +232,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if current state is not DisruptionTriage
      */
     public void prepareHandoff(String ticketId, String targetSkillGroup) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(ticketId, "ticketId cannot be null");
             Objects.requireNonNull(targetSkillGroup, "targetSkillGroup cannot be null");
             assertNotTerminated("prepareHandoff");
@@ -226,6 +246,8 @@ public class ConversationSession {
             transitionTo(
                     new CallSessionState.HandoffReady(ticketId, targetSkillGroup),
                     this.lastActivityAt);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -237,7 +259,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if current state is not HandoffReady
      */
     public void transferToOperator(String operatorId, Instant transferredAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(operatorId, "operatorId cannot be null");
             Objects.requireNonNull(transferredAt, "transferredAt cannot be null");
             assertNotTerminated("transferToOperator");
@@ -249,6 +272,8 @@ public class ConversationSession {
 
             transitionTo(
                     new CallSessionState.Transferred(operatorId, transferredAt), transferredAt);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -261,7 +286,8 @@ public class ConversationSession {
      * @param terminatedAt timestamp of termination
      */
     public void terminate(String reason, Instant terminatedAt) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(reason, "reason cannot be null");
             Objects.requireNonNull(terminatedAt, "terminatedAt cannot be null");
 
@@ -270,6 +296,8 @@ public class ConversationSession {
             }
 
             transitionTo(new CallSessionState.Terminated(reason, terminatedAt), terminatedAt);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -281,7 +309,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if session is terminated
      */
     public void recordTurn(Instant timestamp) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
             assertNotTerminated("recordTurn");
 
@@ -290,6 +319,8 @@ public class ConversationSession {
             this.lastActivityAt = timestamp;
             this.domainEvents.add(
                     new TurnCompleted(this.callId, this.turnCount, this.state, timestamp));
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -300,12 +331,15 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if session is terminated
      */
     public void startBotTurn(Instant timestamp) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
             assertNotTerminated("startBotTurn");
 
             this.turnPhase = TurnPhase.BOT_SPEAKING;
             this.lastActivityAt = timestamp;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -318,12 +352,15 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if session is terminated
      */
     public void completeBotTurn(Instant timestamp) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
             assertNotTerminated("completeBotTurn");
 
             this.turnPhase = TurnPhase.LISTENING;
             this.lastActivityAt = timestamp;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -335,7 +372,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if session is terminated
      */
     public void recordBotPrompt(String prompt, long executionDurationNanos) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(prompt, "prompt cannot be null");
             if (executionDurationNanos < 0L) {
                 throw new IllegalArgumentException(
@@ -345,6 +383,8 @@ public class ConversationSession {
 
             this.lastBotPrompt = prompt;
             this.lastTurnLatencyNanos = executionDurationNanos;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -359,7 +399,8 @@ public class ConversationSession {
      * @throws IllegalConversationStateException if session is terminated
      */
     public void recordBargeIn(Instant timestamp) {
-        synchronized (lock) {
+        lock.lock();
+        try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
             assertNotTerminated("recordBargeIn");
 
@@ -371,6 +412,8 @@ public class ConversationSession {
             if (stateAtBargeIn instanceof CallSessionState.Greeting) {
                 transitionTo(new CallSessionState.CollectingPassengerDetails(1), timestamp);
             }
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -380,10 +423,13 @@ public class ConversationSession {
      * @return immutable copy of uncommitted domain events
      */
     public List<ConversationDomainEvent> pollDomainEvents() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             List<ConversationDomainEvent> events = List.copyOf(this.domainEvents);
             this.domainEvents.clear();
             return events;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -396,56 +442,83 @@ public class ConversationSession {
     }
 
     public CallSessionState state() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return this.state;
+        } finally {
+            lock.unlock();
         }
     }
 
     public TurnPhase turnPhase() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return this.turnPhase;
+        } finally {
+            lock.unlock();
         }
     }
 
     public int turnCount() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return this.turnCount;
+        } finally {
+            lock.unlock();
         }
     }
 
     public Instant lastActivityAt() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return this.lastActivityAt;
+        } finally {
+            lock.unlock();
         }
     }
 
     public Optional<CustomerProfile> customerProfile() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return Optional.ofNullable(this.customerProfile);
+        } finally {
+            lock.unlock();
         }
     }
 
     public Optional<AirlineDisruptionTicket> disruptionTicket() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return Optional.ofNullable(this.disruptionTicket);
+        } finally {
+            lock.unlock();
         }
     }
 
     public Optional<String> lastBotPrompt() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return Optional.ofNullable(this.lastBotPrompt);
+        } finally {
+            lock.unlock();
         }
     }
 
     public long lastTurnLatencyNanos() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return this.lastTurnLatencyNanos;
+        } finally {
+            lock.unlock();
         }
     }
 
     public boolean isTerminated() {
-        synchronized (lock) {
+        lock.lock();
+        try {
             return this.state instanceof CallSessionState.Terminated;
+        } finally {
+            lock.unlock();
         }
     }
 

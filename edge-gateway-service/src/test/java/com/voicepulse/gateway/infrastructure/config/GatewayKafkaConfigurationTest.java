@@ -38,8 +38,13 @@ class GatewayKafkaConfigurationTest {
                             context.getBean(GatewayKafkaProperties.class);
                     assertThat(properties.topic()).isEqualTo("telephony.calls.raw");
                     assertThat(properties.sendTimeout()).isEqualTo(Duration.ofSeconds(3));
-                    assertThat(properties.bufferMemory()).isEqualTo(33554432L);
+                    assertThat(properties.bufferMemory()).isEqualTo(67108864L);
                     assertThat(properties.maxBlockTimeout()).isEqualTo(Duration.ofSeconds(3));
+                    assertThat(properties.batchSize()).isEqualTo(65536);
+                    assertThat(properties.linger()).isEqualTo(Duration.ofMillis(5));
+                    assertThat(properties.compressionType()).isEqualTo("lz4");
+                    assertThat(properties.acks()).isEqualTo("1");
+                    assertThat(properties.controlConsumerConcurrency()).isEqualTo(4);
 
                     assertThat(context).hasBean("audioChunkProducerFactory");
                     assertThat(context).hasBean("audioChunkKafkaTemplate");

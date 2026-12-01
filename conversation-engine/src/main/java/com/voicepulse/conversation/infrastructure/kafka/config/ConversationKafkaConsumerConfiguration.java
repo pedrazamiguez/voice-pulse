@@ -1,6 +1,8 @@
 package com.voicepulse.conversation.infrastructure.kafka.config;
 
+import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
+import com.voicepulse.conversation.infrastructure.kafka.worker.WorkerBackpressureMonitor;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeDeserializer;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -45,7 +47,8 @@ import org.springframework.util.backoff.FixedBackOff;
 @EnableConfigurationProperties({
     ConversationKafkaProperties.class,
     KafkaTopicProperties.class,
-    KafkaProperties.class
+    KafkaProperties.class,
+    WorkerBackpressureProperties.class
 })
 @ConditionalOnProperty(
         prefix = "voicepulse.conversation.kafka",
@@ -58,6 +61,7 @@ public class ConversationKafkaConsumerConfiguration {
     private final @NonNull KafkaProperties kafkaProperties;
     private final @NonNull ConversationKafkaProperties conversationProperties;
     private final @NonNull KafkaTopicProperties topicProperties;
+    private final @NonNull WorkerBackpressureProperties workerBackpressureProperties;
     private final @NonNull ObjectProvider<MeterRegistry> meterRegistryProvider;
     private final @NonNull ObjectProvider<ObservationRegistry> observationRegistryProvider;
 
@@ -67,6 +71,15 @@ public class ConversationKafkaConsumerConfiguration {
         props.put(ConsumerConfig.GROUP_ID_CONFIG, conversationProperties.consumerGroup());
         props.put(
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, conversationProperties.autoOffsetReset());
+        props.put(
+                ConsumerConfig.MAX_POLL_RECORDS_CONFIG,
+                conversationProperties.consumerMaxPollRecords());
+        props.put(
+                ConsumerConfig.FETCH_MIN_BYTES_CONFIG,
+                conversationProperties.consumerFetchMinBytes());
+        props.put(
+                ConsumerConfig.FETCH_MAX_WAIT_MS_CONFIG,
+                (int) conversationProperties.consumerFetchMaxWait().toMillis());
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class);
         props.put(
                 ErrorHandlingDeserializer.KEY_DESERIALIZER_CLASS,
@@ -138,6 +151,18 @@ public class ConversationKafkaConsumerConfiguration {
 
     @Bean
     public PinnedAudioWorkerPool pinnedAudioWorkerPool() {
-        return new PinnedAudioWorkerPool(conversationProperties.workerPoolSize());
+        return new PinnedAudioWorkerPool(
+                conversationProperties.workerPoolSize(),
+                workerBackpressureProperties.queueCapacity(),
+                workerBackpressureProperties.offerTimeout());
+    }
+
+    @Bean
+    public WorkerBackpressureMonitor workerBackpressureMonitor(
+            CallControlDispatcherPort callControlDispatcher) {
+        return new WorkerBackpressureMonitor(
+                callControlDispatcher,
+                workerBackpressureProperties,
+                conversationProperties.workerPoolSize());
     }
 }

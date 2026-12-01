@@ -1,5 +1,6 @@
 package com.voicepulse.gateway.infrastructure.kafka.consumer;
 
+import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.shared.event.BackpressureSignal;
@@ -29,6 +30,7 @@ public class CallControlSignalingConsumer {
 
     private final @NonNull InterruptPlaybackUseCase interruptPlaybackUseCase;
     private final @NonNull BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
+    private final @NonNull ApplyBackpressureUseCase applyBackpressureUseCase;
 
     @KafkaListener(
             topics = "${voicepulse.gateway.kafka.control-topic:telephony.calls.control}",
@@ -55,10 +57,30 @@ public class CallControlSignalingConsumer {
                             terminated.callId(),
                             terminated.sequenceNumber());
             case BackpressureSignal backpressure ->
-                    log.debug(
-                            "Ignoring BackpressureSignal control event: callId={}, seq={}",
-                            backpressure.callId(),
-                            backpressure.sequenceNumber());
+                    handleBackpressureSignal(backpressure, record.partition());
+        }
+    }
+
+    private void handleBackpressureSignal(BackpressureSignal backpressure, int partition) {
+        log.debug(
+                "Received BackpressureSignal: callId={}, pause={}, fillRatio={}%, seq={},"
+                        + " partition={}",
+                backpressure.callId(),
+                backpressure.pauseRequested(),
+                backpressure.bufferFillRatioPercent(),
+                backpressure.sequenceNumber(),
+                partition);
+        CallSessionId sessionId = CallSessionId.fromCallId(backpressure.callId());
+        try {
+            applyBackpressureUseCase.applyBackpressure(
+                    sessionId,
+                    backpressure.pauseRequested(),
+                    backpressure.bufferFillRatioPercent());
+        } catch (Exception ex) {
+            log.debug(
+                    "BackpressureSignal handling for session {} finished: {}",
+                    sessionId,
+                    ex.getMessage());
         }
     }
 

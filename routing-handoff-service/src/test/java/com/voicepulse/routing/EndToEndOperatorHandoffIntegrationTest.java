@@ -132,12 +132,30 @@ class EndToEndOperatorHandoffIntegrationTest {
                                 "--voicepulse.gateway.audio-publisher=kafka",
                                 "--voicepulse.gateway.observability.gateway-id=gw-e2e-01",
                                 "--voicepulse.gateway.bridge.outbound-buffer-capacity=8192",
+                                "--voicepulse.gateway.bridge.initial-capacity=256",
+                                "--voicepulse.gateway.session-registry.outbound-buffer-capacity=512",
+                                "--voicepulse.gateway.session-registry.initial-capacity=1024",
+                                "--voicepulse.gateway.netty.worker-threads=2",
+                                "--voicepulse.gateway.netty.direct-arenas=2",
+                                "--voicepulse.gateway.netty.heap-arenas=1",
+                                "--voicepulse.gateway.netty.page-size=8192",
+                                "--voicepulse.gateway.netty.max-order=9",
+                                "--voicepulse.gateway.netty.small-cache-size=256",
+                                "--voicepulse.gateway.netty.normal-cache-size=64",
+                                "--voicepulse.gateway.netty.so-backlog=1024",
+                                "--voicepulse.gateway.netty.write-buffer-low-water-mark=32768",
+                                "--voicepulse.gateway.netty.write-buffer-high-water-mark=65536",
                                 "--voicepulse.gateway.kafka.topic=" + TOPIC_CALLS_RAW,
                                 "--voicepulse.gateway.kafka.control-topic=" + TOPIC_CALLS_CONTROL,
                                 "--voicepulse.gateway.kafka.consumer-group=edge-gateway-e2e-group",
                                 "--voicepulse.gateway.kafka.send-timeout=5s",
                                 "--voicepulse.gateway.kafka.buffer-memory=33554432",
-                                "--voicepulse.gateway.kafka.max-block-timeout=5s");
+                                "--voicepulse.gateway.kafka.max-block-timeout=5s",
+                                "--voicepulse.gateway.kafka.batch-size=65536",
+                                "--voicepulse.gateway.kafka.linger=5ms",
+                                "--voicepulse.gateway.kafka.compression-type=lz4",
+                                "--voicepulse.gateway.kafka.acks=1",
+                                "--voicepulse.gateway.kafka.control-consumer-concurrency=1");
 
         gatewayPort =
                 ((ReactiveWebServerApplicationContext) gatewayContext).getWebServer().getPort();

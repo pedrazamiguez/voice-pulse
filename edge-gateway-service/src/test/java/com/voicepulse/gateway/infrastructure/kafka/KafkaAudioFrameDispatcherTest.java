@@ -54,7 +54,12 @@ class KafkaAudioFrameDispatcherTest {
                         "edge-gateway-control-workers",
                         TIMEOUT,
                         33554432L,
-                        Duration.ofSeconds(3));
+                        Duration.ofSeconds(3),
+                        65536,
+                        Duration.ofMillis(5),
+                        "lz4",
+                        "1",
+                        4);
         dispatcher =
                 new KafkaAudioFrameDispatcher(
                         kafkaTemplate,

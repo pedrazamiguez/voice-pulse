@@ -97,7 +97,7 @@ public class AudioWebSocketHandler implements WebSocketHandler {
                         .doFinally(
                                 signalType -> {
                                     handleSessionTermination(sessionId, signalType);
-                                    sessionRegistry.unregisterSession(sessionId);
+                                    sessionRegistry.remove(sessionId);
                                 });
 
         Mono<Void> outbound =
@@ -115,7 +115,7 @@ public class AudioWebSocketHandler implements WebSocketHandler {
                 .doFinally(
                         signalType -> {
                             traceBridge.closeSession(traceSession);
-                            sessionRegistry.unregisterSession(sessionId);
+                            sessionRegistry.remove(sessionId);
                         });
     }
 
@@ -126,6 +126,12 @@ public class AudioWebSocketHandler implements WebSocketHandler {
             AtomicLong sequenceCounter,
             WebSocketMessage message) {
         if (message.getType() != WebSocketMessage.Type.BINARY) {
+            NettyBufferReleaser.release(message);
+            return Mono.empty();
+        }
+
+        if (sessionRegistry.isBackpressurePaused(sessionId)) {
+            log.debug("Dropping inbound audio frame under backpressure: callId={}", sessionId);
             NettyBufferReleaser.release(message);
             return Mono.empty();
         }

@@ -235,6 +235,7 @@
                         <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
                         <systemPropertyVariables>
                             <io.netty.leakDetection.level>PARANOID</io.netty.leakDetection.level>
+                            <jdk.tracePinnedThreads>full</jdk.tracePinnedThreads>
                         </systemPropertyVariables>
                     </configuration>
                 </plugin>

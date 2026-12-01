@@ -12,6 +12,7 @@ import com.voicepulse.conversation.domain.ports.inbound.ProcessAudioChunkUseCase
 import com.voicepulse.conversation.infrastructure.kafka.sequence.MonotonicSequenceVerifier;
 import com.voicepulse.conversation.infrastructure.kafka.sequence.SequenceValidationResult;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
+import com.voicepulse.conversation.infrastructure.kafka.worker.WorkerBackpressureMonitor;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
@@ -33,6 +34,8 @@ class KafkaAudioStreamConsumerTest {
     @Mock private MonotonicSequenceVerifier sequenceVerifier;
 
     @Mock private PinnedAudioWorkerPool workerPool;
+
+    @Mock private WorkerBackpressureMonitor backpressureMonitor;
 
     @Mock private ProcessAudioChunkUseCase processAudioChunkUseCase;
 

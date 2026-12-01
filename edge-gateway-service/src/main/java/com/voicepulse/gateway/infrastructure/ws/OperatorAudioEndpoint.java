@@ -3,7 +3,8 @@ package com.voicepulse.gateway.infrastructure.ws;
 import com.voicepulse.shared.model.CallSessionId;
 import java.util.Objects;
 import java.util.Queue;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
 import reactor.core.publisher.Flux;
@@ -12,7 +13,8 @@ import reactor.core.publisher.Sinks;
 /**
  * Active WebSocket transport endpoint paired to a bridged call session for an assigned human
  * operator. Encapsulates the bounded outbound queue and {@link Sinks.Many} to serialize emissions
- * and drain pending Netty buffers safely on close.
+ * using {@link ReentrantLock} (zero Virtual Thread pinning) and drain pending Netty buffers safely
+ * on close.
  */
 public final class OperatorAudioEndpoint {
 
@@ -21,6 +23,7 @@ public final class OperatorAudioEndpoint {
     private final WebSocketSession session;
     private final Queue<WebSocketMessage> outboundQueue;
     private final Sinks.Many<WebSocketMessage> outboundSink;
+    private final ReentrantLock emitLock = new ReentrantLock();
 
     public OperatorAudioEndpoint(
             CallSessionId sessionId,
@@ -36,7 +39,7 @@ public final class OperatorAudioEndpoint {
         }
         this.operatorId = operatorId;
         this.session = Objects.requireNonNull(session, "session cannot be null");
-        this.outboundQueue = new ArrayBlockingQueue<>(outboundBufferCapacity);
+        this.outboundQueue = new LinkedBlockingQueue<>(outboundBufferCapacity);
         this.outboundSink = Sinks.many().unicast().onBackpressureBuffer(this.outboundQueue);
     }
 
@@ -60,19 +63,25 @@ public final class OperatorAudioEndpoint {
      */
     public Sinks.EmitResult tryEmitNext(WebSocketMessage message) {
         Objects.requireNonNull(message, "message cannot be null");
-        synchronized (outboundSink) {
+        emitLock.lock();
+        try {
             return outboundSink.tryEmitNext(message);
+        } finally {
+            emitLock.unlock();
         }
     }
 
     /** Completes the outbound sink and releases every buffered Netty payload buffer. */
     public void drainAndComplete() {
-        synchronized (outboundSink) {
+        emitLock.lock();
+        try {
             outboundSink.tryEmitComplete();
             WebSocketMessage queued;
             while ((queued = outboundQueue.poll()) != null) {
                 NettyBufferReleaser.release(queued);
             }
+        } finally {
+            emitLock.unlock();
         }
     }
 
