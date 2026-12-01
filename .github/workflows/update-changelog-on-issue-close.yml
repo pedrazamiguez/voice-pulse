@@ -14,12 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout develop branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: develop
 
       - name: Update CHANGELOG.md via GitHub REST API
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const { run } = require('./.github/scripts/update-changelog.js');
