@@ -74,7 +74,7 @@ if [[ "$SELF_CONTAINED" == "true" ]]; then
     JAR_PATH="$(find_gateway_jar || true)"
     if [[ -z "$JAR_PATH" ]]; then
         echo "Packaging edge-gateway-service..."
-        ./mvnw -B -pl shared-kernel install -DskipTests -q
+        ./mvnw -B -pl edge-gateway-service -am install -DskipTests -q
         ./mvnw -B -pl edge-gateway-service package spring-boot:repackage -DskipTests -q
         JAR_PATH="$(find_gateway_jar || true)"
     fi

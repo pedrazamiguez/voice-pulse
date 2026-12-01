@@ -30,7 +30,7 @@ jobs:
 
       - name: Package edge-gateway-service
         run: |
-          ./mvnw -B -pl shared-kernel install -DskipTests -q
+          ./mvnw -B -pl edge-gateway-service -am install -DskipTests -q
           ./mvnw -B -pl edge-gateway-service package spring-boot:repackage -DskipTests -q
 
       - name: Run Self-Contained Load Smoke Gate (PARANOID Leak Check)
