@@ -104,11 +104,11 @@ test('GitHub Actions Workflow Contracts — Issue #116 release & sync PR CI gate
     const content = fs.readFileSync(CREATE_BRANCH_WORKFLOW_PATH, 'utf8');
 
     const checkoutTokenMatches = content.match(
-      /uses:\s*actions\/checkout@v4[\s\S]*?token:\s*\$\{\{\s*secrets\.PAT_TOKEN\s*\|\|\s*secrets\.AUTOMATION_TOKEN\s*\|\|\s*secrets\.GITHUB_TOKEN\s*\}\}/g
+      /uses:\s*actions\/checkout@v7[\s\S]*?token:\s*\$\{\{\s*secrets\.PAT_TOKEN\s*\|\|\s*secrets\.AUTOMATION_TOKEN\s*\|\|\s*secrets\.GITHUB_TOKEN\s*\}\}/g
     );
     assert.ok(
       checkoutTokenMatches && checkoutTokenMatches.length >= 1,
-      `Expected actions/checkout@v4 in create-branch-from-issue.yml to use ${EXPECTED_TOKEN_EXPR}`
+      `Expected actions/checkout@v7 in create-branch-from-issue.yml to use ${EXPECTED_TOKEN_EXPR}`
     );
 
     const scriptTokenMatches = content.match(
@@ -116,7 +116,7 @@ test('GitHub Actions Workflow Contracts — Issue #116 release & sync PR CI gate
     );
     assert.ok(
       scriptTokenMatches && scriptTokenMatches.length >= 2,
-      `Expected both actions/github-script@v7 steps in create-branch-from-issue.yml to use ${EXPECTED_TOKEN_EXPR}`
+      `Expected both actions/github-script@v9 steps in create-branch-from-issue.yml to use ${EXPECTED_TOKEN_EXPR}`
     );
   });
 
@@ -124,11 +124,11 @@ test('GitHub Actions Workflow Contracts — Issue #116 release & sync PR CI gate
     const content = fs.readFileSync(SYNC_WORKFLOW_PATH, 'utf8');
 
     const checkoutTokenMatches = content.match(
-      /uses:\s*actions\/checkout@v4[\s\S]*?token:\s*\$\{\{\s*secrets\.PAT_TOKEN\s*\|\|\s*secrets\.AUTOMATION_TOKEN\s*\|\|\s*secrets\.GITHUB_TOKEN\s*\}\}/g
+      /uses:\s*actions\/checkout@v7[\s\S]*?token:\s*\$\{\{\s*secrets\.PAT_TOKEN\s*\|\|\s*secrets\.AUTOMATION_TOKEN\s*\|\|\s*secrets\.GITHUB_TOKEN\s*\}\}/g
     );
     assert.ok(
       checkoutTokenMatches && checkoutTokenMatches.length >= 1,
-      `Expected actions/checkout@v4 in sync-main-to-develop.yml to use ${EXPECTED_TOKEN_EXPR}`
+      `Expected actions/checkout@v7 in sync-main-to-develop.yml to use ${EXPECTED_TOKEN_EXPR}`
     );
 
     const scriptTokenMatches = content.match(
@@ -136,7 +136,7 @@ test('GitHub Actions Workflow Contracts — Issue #116 release & sync PR CI gate
     );
     assert.ok(
       scriptTokenMatches && scriptTokenMatches.length >= 2,
-      `Expected both actions/github-script@v7 steps in sync-main-to-develop.yml to use ${EXPECTED_TOKEN_EXPR}`
+      `Expected both actions/github-script@v9 steps in sync-main-to-develop.yml to use ${EXPECTED_TOKEN_EXPR}`
     );
 
     assert.equal(
