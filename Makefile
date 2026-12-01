@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status
+.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -97,6 +97,27 @@ docker-infra-down: ## Stop local Docker infrastructure
 
 verify-infra: ## Run end-to-end infrastructure health verification
 	@./scripts/verify-infra.sh
+
+docker-stack-build: ## Build all VoicePulse microservice container images
+	@printf "$(YELLOW)⏳ Building VoicePulse microservice images...$(NC)\n"
+	@docker compose build
+	@printf "$(GREEN)✅ All service images built.$(NC)\n"
+
+docker-stack: ## Start full VoicePulse stack with Prometheus, Grafana, and OTel Collector
+	@printf "$(YELLOW)⏳ Starting full VoicePulse stack...$(NC)\n"
+	@docker compose up -d --build
+	@printf "$(GREEN)✅ Full VoicePulse stack running (Grafana: http://localhost:3000, Prometheus: http://localhost:9090).$(NC)\n"
+
+docker-stack-down: ## Stop full VoicePulse stack
+	@printf "$(YELLOW)⏳ Stopping full VoicePulse stack...$(NC)\n"
+	@docker compose down
+	@printf "$(GREEN)✅ Full VoicePulse stack stopped.$(NC)\n"
+
+lint-observability: ## Validate Compose, Prometheus rules, OTel Collector, and Grafana configs
+	@./scripts/lint-observability.sh
+
+verify-stack: ## Verify health, Actuator metrics, Prometheus targets, and Grafana provisioning
+	@./scripts/verify-stack.sh
 
 doctor: ## Diagnose developer environment (Java 21, Maven Wrapper, Docker, uv, Git)
 	@printf "\n$(CYAN)VoicePulse — Environment Diagnostics$(NC)\n"
