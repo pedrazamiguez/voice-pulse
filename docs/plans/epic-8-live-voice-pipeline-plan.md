@@ -1,7 +1,7 @@
 # Epic 8: Live Voice Pipeline (STT/TTS), Bot Audio Return & End-to-End Demo Stack
 
 * **Tracking Issue:** [#170](https://github.com/pedrazamiguez/voice-pulse/issues/170)
-* **Status:** **Planned**
+* **Status:** **Next**
 
 ## 1. Executive Summary & Objective
 
