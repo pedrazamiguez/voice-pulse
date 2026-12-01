@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(observability): add Actuator Prometheus baseline, Decorator metering, and SLI instrumentation ([#161](https://github.com/pedrazamiguez/voice-pulse/issues/161))
 - feat(observability): add OpenTelemetry distributed tracing across WebSockets, Kafka, and persistence ([#163](https://github.com/pedrazamiguez/voice-pulse/issues/163))
 
+### Tooling & Infrastructure
+- ci(workflows): upgrade GitHub Actions to Node 24 compatible versions ([#184](https://github.com/pedrazamiguez/voice-pulse/issues/184))
+
 ## [0.8.0] - 2026-11-15
 ### Added
 - feat(routing): define pure domain handoff models, ports, and OperatorRerouteSignal ([#142](https://github.com/pedrazamiguez/voice-pulse/issues/142))
