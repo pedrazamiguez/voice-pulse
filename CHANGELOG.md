@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tooling & Infrastructure
 - ci(workflows): upgrade GitHub Actions to Node 24 compatible versions ([#184](https://github.com/pedrazamiguez/voice-pulse/issues/184))
+- ci(docs): automate documentation sync to GitHub Wiki ([#182](https://github.com/pedrazamiguez/voice-pulse/issues/182))
 
 ## [0.8.0] - 2026-11-15
 ### Added
