@@ -1,0 +1,63 @@
+groups:
+  - name: voicepulse_sli_recording_rules
+    interval: 5s
+    rules:
+      - record: voicepulse:ttfa_seconds:p50
+        expr: histogram_quantile(0.50, sum by (le) (rate(voicepulse_ttfa_seconds_bucket[1m])))
+      - record: voicepulse:ttfa_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(voicepulse_ttfa_seconds_bucket[1m])))
+      - record: voicepulse:ttfa_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le) (rate(voicepulse_ttfa_seconds_bucket[1m])))
+      - record: voicepulse:bargein_purge_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(voicepulse_bargein_purge_seconds_bucket[1m])))
+      - record: voicepulse:audio_frames_dropped:rate1m
+        expr: sum(rate(voicepulse_audio_frames_dropped_total[1m]))
+
+  - name: voicepulse_slo_alerts
+    interval: 5s
+    rules:
+      - alert: HighConsumerLag
+        expr: |
+          max by (topic, consumergroup) (kafka_consumergroup_lag) > 500
+          or
+          max by (topic) (kafka_consumer_fetch_manager_records_lag) > 500
+        for: 30s
+        labels:
+          severity: critical
+          service: voicepulse
+        annotations:
+          summary: "High Kafka consumer lag detected on {{ $labels.topic }}"
+          description: "Kafka consumer lag exceeded 500 messages for 30s (current value: {{ $value }}). Scale conversation-engine consumer replicas or inspect partition skew."
+
+      - alert: NettyDirectMemoryLeak
+        expr: |
+          jvm_buffer_total_capacity_bytes{id="direct", job="edge-gateway-service"} > 429496730
+          or
+          jvm_buffer_total_capacity_bytes{id="direct", job=~"conversation-engine|routing-handoff-service"} > 214748365
+        for: 30s
+        labels:
+          severity: critical
+          service: "{{ $labels.job }}"
+        annotations:
+          summary: "Netty direct memory above 80% threshold on {{ $labels.job }}"
+          description: "Direct buffer capacity reached {{ $value }} bytes on {{ $labels.job }} for 30s. Inspect unreleased ByteBuf instances and drain affected instance."
+
+      - alert: TTFADegradation
+        expr: histogram_quantile(0.95, sum by (le) (rate(voicepulse_ttfa_seconds_bucket[1m]))) > 0.5
+        for: 1m
+        labels:
+          severity: warning
+          service: conversation-engine
+        annotations:
+          summary: "Time-to-First-Audio p95 exceeded 500ms"
+          description: "VoicePulse p95 TTFA latency is {{ $value | humanizeDuration }} (> 500ms) for 1m. Check LLM inference and external TTS/STT latencies."
+
+      - alert: ExcessiveAudioDrops
+        expr: sum(rate(voicepulse_audio_frames_dropped_total[1m])) > 5
+        for: 15s
+        labels:
+          severity: warning
+          service: conversation-engine
+        annotations:
+          summary: "Excessive audio frame drops (> 5/s)"
+          description: "Audio frame drop rate is {{ $value | humanize }} frames/s for 15s. Check client network stability and Kafka partition ordering."
