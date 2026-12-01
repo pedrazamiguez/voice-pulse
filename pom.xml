@@ -17,6 +17,7 @@
         <module>edge-gateway-service</module>
         <module>conversation-engine</module>
         <module>routing-handoff-service</module>
+        <module>load-generator</module>
     </modules>
 
     <properties>
@@ -42,6 +43,8 @@
         <error-prone.version>2.27.0</error-prone.version>
         <spotbugs.version>4.10.5.0</spotbugs.version>
         <jacoco.version>0.8.16</jacoco.version>
+        <gatling.version>3.16.1</gatling.version>
+        <gatling-maven-plugin.version>4.22.3</gatling-maven-plugin.version>
 
         <!-- Build Plugin Versions -->
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
@@ -152,6 +155,14 @@
                 <version>${mockito.version}</version>
                 <scope>test</scope>
             </dependency>
+
+            <!-- Gatling Load Testing -->
+            <dependency>
+                <groupId>io.gatling.highcharts</groupId>
+                <artifactId>gatling-charts-highcharts</artifactId>
+                <version>${gatling.version}</version>
+                <scope>test</scope>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -241,6 +252,11 @@
                     <groupId>org.sonarsource.scanner.maven</groupId>
                     <artifactId>sonar-maven-plugin</artifactId>
                     <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>io.gatling</groupId>
+                    <artifactId>gatling-maven-plugin</artifactId>
+                    <version>${gatling-maven-plugin.version}</version>
                 </plugin>
                 <plugin>
                     <groupId>org.springframework.boot</groupId>
