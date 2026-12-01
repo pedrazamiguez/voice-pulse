@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - perf(platform): tune Netty direct memory, Kafka partitioning, and Virtual Thread concurrency under load ([#166](https://github.com/pedrazamiguez/voice-pulse/issues/166))
+- Epic 7: 10,000 Concurrent Calls Load Testing, Observability & Performance Hardening ([#159](https://github.com/pedrazamiguez/voice-pulse/issues/159))
 
 ### Tooling & Infrastructure
 - ci(workflows): upgrade GitHub Actions to Node 24 compatible versions ([#184](https://github.com/pedrazamiguez/voice-pulse/issues/184))
