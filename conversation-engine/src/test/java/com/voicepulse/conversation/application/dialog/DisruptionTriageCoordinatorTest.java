@@ -30,6 +30,8 @@ import com.voicepulse.shared.model.FlightNumber;
 import com.voicepulse.shared.model.Pnr;
 import com.voicepulse.shared.model.RebookingPreference;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.instancio.Instancio;
@@ -137,11 +139,14 @@ class DisruptionTriageCoordinatorTest {
     @DisplayName(
             "finalizeAndRouteTriage orchestrates ticket submission, routing policy, transfer, and"
                     + " Kafka event")
+    @SuppressWarnings("unchecked")
     void finalizeAndRouteTriage_executesAllOutboundPortsAndPreparesHandoff() {
         ConversationSession session = ConversationSession.start(callId, now);
         session.greet(now);
+        session.recordBotUtterance("Welcome to SkyWay.", now);
         session.promptPassengerDetails(1);
-        session.awaitBookingConfirmation("A8F9X2", now);
+        session.recordCallerUtterance("Alpha 8 Foxtrot 9 Xray 2", now.plusSeconds(1));
+        session.awaitBookingConfirmation("A8F9X2", now.plusSeconds(1));
 
         CustomerProfile standardProfile =
                 Instancio.of(CustomerProfile.class)
@@ -159,7 +164,9 @@ class DisruptionTriageCoordinatorTest {
                                                 DisruptionReason.DELAYED_MAINTENANCE)
                                         .create())
                         .create();
-        session.confirmBooking(standardProfile, now);
+        session.confirmBooking(standardProfile, now.plusSeconds(2));
+        session.recordCallerUtterance(
+                "Please rebook me later today with wheelchair assistance.", now.plusSeconds(3));
 
         when(disruptionTicketPort.finalizeTicket(any(AirlineDisruptionTicket.class)))
                 .thenReturn(
@@ -199,6 +206,25 @@ class DisruptionTriageCoordinatorTest {
         assertThat(event.pnr()).isEqualTo(new Pnr("A8F9X2"));
         assertThat(event.originalFlightNumber()).isEqualTo(new FlightNumber("SW-308"));
         assertThat(event.targetSkillGroup()).isEqualTo("DISRUPTION_DESK_ACCESSIBILITY");
+        assertThat(event.payload())
+                .containsEntry("category", "FLIGHT_REBOOKING")
+                .containsEntry("priority", "HIGH")
+                .containsEntry(
+                        "summary",
+                        "Flight SW-308 disrupted (DELAYED_MAINTENANCE). Passenger Carlos requests"
+                                + " SAME_DAY_LATER (hotel=false, assistance=true).");
+        List<Map<String, Object>> transcript =
+                (List<Map<String, Object>>) event.payload().get("transcript");
+        assertThat(transcript).hasSize(3);
+        assertThat(transcript.get(0))
+                .containsEntry("speaker", "BOT")
+                .containsEntry("text", "Welcome to SkyWay.");
+        assertThat(transcript.get(1))
+                .containsEntry("speaker", "CALLER")
+                .containsEntry("text", "Alpha 8 Foxtrot 9 Xray 2");
+        assertThat(transcript.get(2))
+                .containsEntry("speaker", "CALLER")
+                .containsEntry("text", "Please rebook me later today with wheelchair assistance.");
     }
 
     @Test

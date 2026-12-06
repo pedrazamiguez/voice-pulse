@@ -9,6 +9,7 @@ import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.model.AudioFormat;
@@ -215,6 +216,43 @@ class CallControlEnvelopeSerializationTest {
         assertThatThrownBy(() -> deserializer.deserialize(TOPIC, missingOperatorBytes))
                 .isInstanceOf(SerializationException.class)
                 .hasMessageContaining("Missing 'operatorId' field");
+    }
+
+    @Test
+    @DisplayName("Should serialize and deserialize all CallTelemetrySignal variants losslessly")
+    void shouldRoundTripCallTelemetrySignals() {
+        CallTelemetrySignal[] signals = {
+            CallTelemetrySignal.callState(CALL_ID, 40L, NOW, "DISRUPTION_TRIAGE"),
+            CallTelemetrySignal.botTranscript(CALL_ID, 41L, NOW, "Please confirm your PNR."),
+            CallTelemetrySignal.userTranscript(CALL_ID, 42L, NOW, "Alpha 8 Foxtrot 9 Xray 2"),
+            CallTelemetrySignal.handoffConnected(CALL_ID, 43L, NOW, "op-42")
+        };
+
+        for (CallTelemetrySignal signal : signals) {
+            byte[] bytes = serializer.serialize(TOPIC, signal);
+            assertThat(bytes).isNotNull();
+
+            CallControlEnvelope result = deserializer.deserialize(TOPIC, bytes);
+            assertThat(result).isEqualTo(signal);
+        }
+    }
+
+    @Test
+    @DisplayName(
+            "Should reject CALL_TELEMETRY_SIGNAL JSON missing telemetryType with"
+                    + " SerializationException")
+    void shouldRejectCallTelemetryMissingType() {
+        String missingTelemetryTypeJson =
+                "{\"type\":\"CALL_TELEMETRY_SIGNAL\",\"callId\":\""
+                        + CALL_ID
+                        + "\",\"sequenceNumber\":1,\"timestamp\":\""
+                        + NOW
+                        + "\",\"state\":\"GREETING\"}";
+        byte[] bytes = missingTelemetryTypeJson.getBytes(StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> deserializer.deserialize(TOPIC, bytes))
+                .isInstanceOf(SerializationException.class)
+                .hasMessageContaining("Missing 'telemetryType' field");
     }
 
     @Test

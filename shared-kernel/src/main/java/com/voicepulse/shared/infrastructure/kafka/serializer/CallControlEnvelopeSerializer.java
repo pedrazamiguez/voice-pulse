@@ -7,6 +7,7 @@ import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import java.util.Map;
@@ -87,6 +88,19 @@ public class CallControlEnvelopeSerializer implements Serializer<CallControlEnve
                     root.put("type", "OPERATOR_REROUTE_SIGNAL");
                     root.put("operatorId", reroute.operatorId());
                     root.put("bridgeEndpoint", reroute.bridgeEndpoint());
+                }
+                case CallTelemetrySignal telemetry -> {
+                    root.put("type", "CALL_TELEMETRY_SIGNAL");
+                    root.put("telemetryType", telemetry.telemetryType().name());
+                    if (telemetry.state() != null) {
+                        root.put("state", telemetry.state());
+                    }
+                    if (telemetry.speaker() != null) {
+                        root.put("speaker", telemetry.speaker());
+                    }
+                    if (telemetry.text() != null) {
+                        root.put("text", telemetry.text());
+                    }
                 }
             }
 

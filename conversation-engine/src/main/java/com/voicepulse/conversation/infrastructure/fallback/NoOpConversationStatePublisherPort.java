@@ -1,6 +1,7 @@
 package com.voicepulse.conversation.infrastructure.fallback;
 
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationStatePublisherPort;
 import lombok.extern.slf4j.Slf4j;
@@ -34,5 +35,14 @@ public class NoOpConversationStatePublisherPort implements ConversationStatePubl
                 event.callId(),
                 event.turnNumber(),
                 event.currentState());
+    }
+
+    @Override
+    public void publishTranscriptTurn(TranscriptTurnRecorded event) {
+        log.debug(
+                "No-op publishTranscriptTurn: callId={}, speaker={}, textLength={}",
+                event.callId(),
+                event.turn().speaker(),
+                event.turn().text().length());
     }
 }

@@ -269,6 +269,16 @@ class OperatorAudioBridgeIntegrationTest {
                                 assertThat(callBridgeRegistry.getConnectedSession(callId))
                                         .isPresent());
 
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () ->
+                                assertThat(callerControlMessages)
+                                        .anyMatch(
+                                                msg ->
+                                                        msg.contains(
+                                                                        "\"type\":\"HANDOFF_CONNECTED\"")
+                                                                && msg.contains(operatorId)));
+
         // 4. Stream 20 frames each direction
         int bridgeFrames = 20;
         for (int i = 0; i < bridgeFrames; i++) {

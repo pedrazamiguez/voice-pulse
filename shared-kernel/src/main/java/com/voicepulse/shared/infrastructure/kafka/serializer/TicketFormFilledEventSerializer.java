@@ -1,9 +1,13 @@
 package com.voicepulse.shared.infrastructure.kafka.serializer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import org.apache.kafka.common.errors.SerializationException;
@@ -65,17 +69,8 @@ public class TicketFormFilledEventSerializer implements Serializer<TicketFormFil
 
             ObjectNode payloadNode = root.putObject("payload");
             for (Map.Entry<String, Object> entry : data.payload().entrySet()) {
-                String key = entry.getKey();
-                Object val = entry.getValue();
-                switch (val) {
-                    case null -> payloadNode.putNull(key);
-                    case String s -> payloadNode.put(key, s);
-                    case Integer i -> payloadNode.put(key, i);
-                    case Long l -> payloadNode.put(key, l);
-                    case Double d -> payloadNode.put(key, d);
-                    case Float f -> payloadNode.put(key, f);
-                    case Boolean b -> payloadNode.put(key, b);
-                    default -> payloadNode.put(key, val.toString());
+                if (entry.getKey() != null) {
+                    payloadNode.set(entry.getKey(), toJsonNode(entry.getValue()));
                 }
             }
 
@@ -84,6 +79,38 @@ public class TicketFormFilledEventSerializer implements Serializer<TicketFormFil
             throw new SerializationException(
                     "Failed to serialize TicketFormFilledEvent to JSON", e);
         }
+    }
+
+    private JsonNode toJsonNode(Object val) {
+        JsonNodeFactory factory = objectMapper.getNodeFactory();
+        return switch (val) {
+            case null -> factory.nullNode();
+            case String s -> factory.textNode(s);
+            case Integer i -> factory.numberNode(i);
+            case Long l -> factory.numberNode(l);
+            case Double d -> factory.numberNode(d);
+            case Float f -> factory.numberNode(f);
+            case Boolean b -> factory.booleanNode(b);
+            case Instant inst -> factory.textNode(inst.toString());
+            case Enum<?> e -> factory.textNode(e.name());
+            case Iterable<?> iterable -> {
+                ArrayNode array = factory.arrayNode();
+                for (Object item : iterable) {
+                    array.add(toJsonNode(item));
+                }
+                yield array;
+            }
+            case Map<?, ?> map -> {
+                ObjectNode obj = factory.objectNode();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    if (entry.getKey() != null) {
+                        obj.set(entry.getKey().toString(), toJsonNode(entry.getValue()));
+                    }
+                }
+                yield obj;
+            }
+            default -> factory.textNode(val.toString());
+        };
     }
 
     @Override

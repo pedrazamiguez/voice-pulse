@@ -42,6 +42,7 @@ import com.voicepulse.gateway.infrastructure.kafka.KafkaPublisherMetricsTracker;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeDeserializer;
 import com.voicepulse.shared.infrastructure.kafka.serializer.CallControlEnvelopeDeserializer;
@@ -172,6 +173,7 @@ class EndToEndConversationDialogIntegrationTest {
     private Consumer<String, CallControlEnvelope> controlConsumer;
     private Consumer<String, AudioChunkEnvelope> rawAuditConsumer;
     private Consumer<String, TicketFormFilledEvent> ticketIntentConsumer;
+    private final List<CallTelemetrySignal> observedTelemetrySignals = new ArrayList<>();
 
     EndToEndConversationDialogIntegrationTest(
             @Autowired KafkaAudioFramePublisher audioPublisher,
@@ -246,6 +248,7 @@ class EndToEndConversationDialogIntegrationTest {
             ContainerTestUtils.waitForAssignment(listenerContainer, 12);
         }
 
+        observedTelemetrySignals.clear();
         controlConsumer =
                 createConsumer(
                         "e2e-control-audit-" + UUID.randomUUID(),
@@ -410,6 +413,22 @@ class EndToEndConversationDialogIntegrationTest {
         assertThat(ticketRecord.value().ticketId()).isEqualTo(ticket.ticketId());
         assertThat(ticketRecord.value().targetSkillGroup())
                 .isEqualTo("DISRUPTION_DESK_ACCESSIBILITY");
+        assertThat(ticketRecord.value().payload())
+                .containsEntry("category", "HOTEL_ACCOMMODATION")
+                .containsEntry("priority", "HIGH")
+                .containsKey("summary")
+                .containsKey("transcript");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> publishedTranscript =
+                (List<Map<String, Object>>) ticketRecord.value().payload().get("transcript");
+        assertThat(publishedTranscript).hasSizeGreaterThanOrEqualTo(6);
+        assertThat(publishedTranscript)
+                .anySatisfy(
+                        entry -> {
+                            assertThat(entry.get("speaker")).isEqualTo("CALLER");
+                            assertThat(entry.get("text").toString())
+                                    .contains("wheelchair assistance");
+                        });
 
         // Complete remaining state machine phases (Transferred -> Terminated)
         Instant t4 = t3.plusSeconds(1);
@@ -429,6 +448,9 @@ class EndToEndConversationDialogIntegrationTest {
                         .filter(e -> e.callId().equals(callId))
                         .toList();
         assertThat(callTransitions).hasSize(5);
+
+        List<CallTelemetrySignal> telemetrySignals = awaitTelemetrySignals(callId, 12);
+        assertThat(telemetrySignals).extracting(CallTelemetrySignal::callId).containsOnly(callId);
 
         SequenceVerificationMetrics seqMetrics = sequenceVerifier.getMetrics();
         assertThat(seqMetrics.gapCount()).isZero();
@@ -560,12 +582,39 @@ class EndToEndConversationDialogIntegrationTest {
                                     controlConsumer.poll(Duration.ofMillis(200));
                             for (ConsumerRecord<String, CallControlEnvelope> record : records) {
                                 if (callId.toString().equals(record.key())) {
-                                    matched.add(record);
+                                    if (record.value() instanceof BargeInInterrupt) {
+                                        matched.add(record);
+                                    } else if (record.value()
+                                            instanceof CallTelemetrySignal signal) {
+                                        observedTelemetrySignals.add(signal);
+                                    }
                                 }
                             }
                             assertThat(matched).isNotEmpty();
                         });
         return matched.getFirst();
+    }
+
+    private List<CallTelemetrySignal> awaitTelemetrySignals(CallId callId, int minCount) {
+        await().atMost(Duration.ofSeconds(15))
+                .untilAsserted(
+                        () -> {
+                            ConsumerRecords<String, CallControlEnvelope> records =
+                                    controlConsumer.poll(Duration.ofMillis(200));
+                            for (ConsumerRecord<String, CallControlEnvelope> record : records) {
+                                if (record.value() instanceof CallTelemetrySignal signal
+                                        && callId.equals(signal.callId())) {
+                                    assertThat(record.key()).isEqualTo(callId.toString());
+                                    observedTelemetrySignals.add(signal);
+                                }
+                            }
+                            long callSignalCount =
+                                    observedTelemetrySignals.stream()
+                                            .filter(s -> callId.equals(s.callId()))
+                                            .count();
+                            assertThat(callSignalCount).isGreaterThanOrEqualTo(minCount);
+                        });
+        return observedTelemetrySignals.stream().filter(s -> callId.equals(s.callId())).toList();
     }
 
     private ConsumerRecord<String, TicketFormFilledEvent> awaitTicketIntentRecord(CallId callId) {

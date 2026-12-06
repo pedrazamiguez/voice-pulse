@@ -5,12 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.instancio.Select.field;
 
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
 import com.voicepulse.conversation.domain.model.AirlineDisruptionTicket;
+import com.voicepulse.conversation.domain.model.ConversationTurn;
 import com.voicepulse.conversation.domain.model.DialogTurnResult;
 import com.voicepulse.conversation.domain.model.OperatorHandoffReceipt;
 import com.voicepulse.conversation.domain.model.OperatorQueueStatus;
 import com.voicepulse.conversation.domain.model.TicketSubmissionReceipt;
+import com.voicepulse.conversation.domain.model.TranscriptSpeaker;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.shared.event.BargeInInterrupt;
@@ -84,6 +87,12 @@ class FallbackPortsTest {
                                             new CallSessionState.Greeting(now),
                                             now));
                             port.publishTurnCompleted(new TurnCompleted(callId, 1, state, now));
+                            port.publishTranscriptTurn(
+                                    new TranscriptTurnRecorded(
+                                            callId,
+                                            new ConversationTurn(
+                                                    TranscriptSpeaker.BOT, "Welcome", now),
+                                            now));
                         })
                 .doesNotThrowAnyException();
     }

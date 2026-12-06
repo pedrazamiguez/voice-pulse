@@ -15,8 +15,11 @@ import com.voicepulse.conversation.application.audio.OutboundAudioStreamingServi
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
+import com.voicepulse.conversation.domain.model.ConversationTurn;
 import com.voicepulse.conversation.domain.model.DialogTurnResult;
+import com.voicepulse.conversation.domain.model.TranscriptSpeaker;
 import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationStatePublisherPort;
@@ -74,6 +77,8 @@ class ConversationOrchestratorServiceTest {
 
     @Captor private ArgumentCaptor<TurnCompleted> turnCompletedCaptor;
 
+    @Captor private ArgumentCaptor<TranscriptTurnRecorded> transcriptTurnCaptor;
+
     @Captor private ArgumentCaptor<BargeInInterrupt> interruptCaptor;
 
     private ConversationSessionRegistry sessionRegistry;
@@ -128,6 +133,11 @@ class ConversationOrchestratorServiceTest {
         CallStateTransitioned event = transitionCaptor.getValue();
         assertThat(event.callId()).isEqualTo(callId);
         assertThat(event.newState()).isInstanceOf(CallSessionState.Greeting.class);
+        verify(statePublisher).publishTranscriptTurn(transcriptTurnCaptor.capture());
+        assertThat(transcriptTurnCaptor.getValue().turn().speaker())
+                .isEqualTo(TranscriptSpeaker.BOT);
+        assertThat(transcriptTurnCaptor.getValue().turn().text())
+                .contains("Airline Disruption Hotline");
         verify(outboundAudioStreamingService)
                 .streamResponseAsync(
                         eq(callId), eq(session.lastBotPrompt().orElseThrow()), eq(now));
@@ -147,6 +157,10 @@ class ConversationOrchestratorServiceTest {
                 .thenAnswer(
                         invocation -> {
                             ConversationSession s = invocation.getArgument(0);
+                            assertThat(s.transcript())
+                                    .extracting(ConversationTurn::speaker)
+                                    .containsExactly(
+                                            TranscriptSpeaker.BOT, TranscriptSpeaker.CALLER);
                             s.promptPassengerDetails(1);
                             return new DialogTurnResult(
                                     "Please confirm.", targetState, Optional.empty(), 500_000L);
@@ -158,11 +172,20 @@ class ConversationOrchestratorServiceTest {
         assertThat(session.turnCount()).isEqualTo(1);
         assertThat(session.lastBotPrompt()).contains("Please confirm.");
         assertThat(session.lastTurnLatencyNanos()).isEqualTo(500_000L);
+        assertThat(session.transcript())
+                .extracting(ConversationTurn::speaker)
+                .containsExactly(
+                        TranscriptSpeaker.BOT, TranscriptSpeaker.CALLER, TranscriptSpeaker.BOT);
 
         verify(statePublisher).publishTurnCompleted(turnCompletedCaptor.capture());
         TurnCompleted turnEvent = turnCompletedCaptor.getValue();
         assertThat(turnEvent.callId()).isEqualTo(callId);
         assertThat(turnEvent.turnNumber()).isEqualTo(1);
+        verify(statePublisher, times(3)).publishTranscriptTurn(transcriptTurnCaptor.capture());
+        assertThat(transcriptTurnCaptor.getAllValues())
+                .extracting(e -> e.turn().speaker())
+                .containsExactly(
+                        TranscriptSpeaker.BOT, TranscriptSpeaker.CALLER, TranscriptSpeaker.BOT);
         verify(outboundAudioStreamingService)
                 .streamResponseAsync(eq(callId), eq("Please confirm."), eq(now));
     }

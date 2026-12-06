@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
 import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.gateway.infrastructure.kafka.consumer.CallControlSignalingConsumer;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.model.CallSessionId;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
@@ -32,6 +34,19 @@ class GatewayKafkaControlConsumerConfigurationTest {
                     .withBean(
                             ApplyBackpressureUseCase.class,
                             () -> (sessionId, pauseRequested, fillRatio) -> {})
+                    .withBean(
+                            DeliverCallerTelemetryUseCase.class,
+                            () ->
+                                    new DeliverCallerTelemetryUseCase() {
+                                        @Override
+                                        public void deliverTelemetry(CallTelemetrySignal signal) {}
+
+                                        @Override
+                                        public void notifyHandoffConnected(
+                                                CallSessionId sessionId,
+                                                String operatorId,
+                                                Instant connectedAt) {}
+                                    })
                     .withBean(
                             BridgeOperatorAudioUseCase.class,
                             () ->

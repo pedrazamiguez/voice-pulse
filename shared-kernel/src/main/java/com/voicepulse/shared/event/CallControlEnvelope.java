@@ -14,7 +14,8 @@ public sealed interface CallControlEnvelope
                 CallTerminated,
                 BargeInInterrupt,
                 BackpressureSignal,
-                OperatorRerouteSignal {
+                OperatorRerouteSignal,
+                CallTelemetrySignal {
 
     /** Unique call session identifier used for Kafka partitioning. */
     CallId callId();

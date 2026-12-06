@@ -17,6 +17,8 @@
             <div class="hud-status">
                 <span class="status-label">Gateway Status:</span>
                 <span id="connection-badge" class="badge badge-disconnected" aria-live="polite">DISCONNECTED</span>
+                <span class="status-label">Call State:</span>
+                <span id="call-state-badge" class="badge badge-call-state" aria-live="polite">IDLE</span>
             </div>
         </header>
 
@@ -100,6 +102,17 @@
                         <span class="metric-label">Data Inbound</span>
                         <span id="metric-bytes-recv" class="metric-value">0 KB</span>
                     </div>
+                </div>
+            </section>
+
+            <!-- Live Transcript Captions -->
+            <section class="card captions-section" aria-labelledby="captions-title">
+                <div class="log-header">
+                    <h2 id="captions-title" class="section-title">Live Transcript Captions</h2>
+                    <button type="button" id="btn-clear-captions" class="btn btn-sm btn-subtle">Clear</button>
+                </div>
+                <div id="live-captions" class="captions-feed" role="log" aria-live="polite">
+                    <div class="caption-placeholder">Live caller and AI triage captions will appear here once the call starts.</div>
                 </div>
             </section>
 

@@ -6,12 +6,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.voicepulse.conversation.domain.event.BargeInDetected;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
 import com.voicepulse.conversation.domain.event.ConversationDomainEvent;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
 import com.voicepulse.conversation.domain.exception.IllegalConversationStateException;
 import com.voicepulse.conversation.domain.model.ActiveItinerary;
 import com.voicepulse.conversation.domain.model.AirlineDisruptionTicket;
+import com.voicepulse.conversation.domain.model.ConversationTurn;
 import com.voicepulse.conversation.domain.model.CustomerProfile;
 import com.voicepulse.conversation.domain.model.FrequentFlyerTier;
+import com.voicepulse.conversation.domain.model.TranscriptSpeaker;
 import com.voicepulse.conversation.domain.vad.TurnPhase;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.DisruptionReason;
@@ -551,6 +554,47 @@ class ConversationSessionTest {
                     .isInstanceOf(IllegalConversationStateException.class)
                     .hasMessageContaining(
                             "Cannot execute 'recordBotPrompt' on terminated conversation session");
+
+            assertThatThrownBy(() -> session.recordCallerUtterance("Hello", now))
+                    .isInstanceOf(IllegalConversationStateException.class)
+                    .hasMessageContaining(
+                            "Cannot execute 'recordCallerUtterance' on terminated conversation"
+                                    + " session");
+
+            assertThatThrownBy(() -> session.recordBotUtterance("Welcome", now))
+                    .isInstanceOf(IllegalConversationStateException.class)
+                    .hasMessageContaining(
+                            "Cannot execute 'recordBotUtterance' on terminated conversation"
+                                    + " session");
+        }
+    }
+
+    @Nested
+    @DisplayName("Live Transcript Recording")
+    class TranscriptTests {
+
+        @Test
+        @DisplayName(
+                "recordBotUtterance and recordCallerUtterance preserve chronological order and emit"
+                        + " TranscriptTurnRecorded")
+        void recordsTranscriptTurnsInOrder() {
+            CallId callId = CallId.generate();
+            Instant t0 = Instant.parse("2026-12-06T16:57:00Z");
+            ConversationSession session = ConversationSession.start(callId, t0);
+
+            ConversationTurn greeting = session.recordBotUtterance("Welcome to SkyWay.", t0);
+            ConversationTurn callerReply =
+                    session.recordCallerUtterance("Alpha 8 Foxtrot 9 Xray 2", t0.plusSeconds(2));
+
+            assertThat(session.transcript()).containsExactly(greeting, callerReply);
+            assertThat(greeting.speaker()).isEqualTo(TranscriptSpeaker.BOT);
+            assertThat(callerReply.speaker()).isEqualTo(TranscriptSpeaker.CALLER);
+
+            List<ConversationDomainEvent> events = session.pollDomainEvents();
+            assertThat(events)
+                    .containsExactly(
+                            new TranscriptTurnRecorded(callId, greeting, t0),
+                            new TranscriptTurnRecorded(callId, callerReply, t0.plusSeconds(2)));
         }
     }
 }

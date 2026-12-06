@@ -2,11 +2,13 @@ package com.voicepulse.gateway.infrastructure.kafka.consumer;
 
 import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.model.CallSessionId;
@@ -31,6 +33,7 @@ public class CallControlSignalingConsumer {
     private final @NonNull InterruptPlaybackUseCase interruptPlaybackUseCase;
     private final @NonNull BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
     private final @NonNull ApplyBackpressureUseCase applyBackpressureUseCase;
+    private final @NonNull DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
 
     @KafkaListener(
             topics = "${voicepulse.gateway.kafka.control-topic:telephony.calls.control}",
@@ -58,6 +61,8 @@ public class CallControlSignalingConsumer {
                             terminated.sequenceNumber());
             case BackpressureSignal backpressure ->
                     handleBackpressureSignal(backpressure, record.partition());
+            case CallTelemetrySignal telemetry ->
+                    handleTelemetrySignal(telemetry, record.partition());
         }
     }
 
@@ -118,12 +123,35 @@ public class CallControlSignalingConsumer {
         try {
             bridgeOperatorAudioUseCase.activateBridge(
                     sessionId, reroute.operatorId(), reroute.bridgeEndpoint(), reroute.timestamp());
+            deliverCallerTelemetryUseCase.deliverTelemetry(
+                    CallTelemetrySignal.callState(
+                            reroute.callId(),
+                            reroute.sequenceNumber(),
+                            reroute.timestamp(),
+                            "TRANSFERRED"));
         } catch (Exception ex) {
             log.error(
                     "Failed to activate operator audio bridge for session {}: {}",
                     sessionId,
                     ex.getMessage(),
                     ex);
+        }
+    }
+
+    private void handleTelemetrySignal(CallTelemetrySignal telemetry, int partition) {
+        log.debug(
+                "Received CallTelemetrySignal: callId={}, type={}, seq={}, partition={}",
+                telemetry.callId(),
+                telemetry.telemetryType(),
+                telemetry.sequenceNumber(),
+                partition);
+        try {
+            deliverCallerTelemetryUseCase.deliverTelemetry(telemetry);
+        } catch (Exception ex) {
+            log.warn(
+                    "Failed to deliver caller telemetry for callId {}: {}",
+                    telemetry.callId(),
+                    ex.getMessage());
         }
     }
 }
