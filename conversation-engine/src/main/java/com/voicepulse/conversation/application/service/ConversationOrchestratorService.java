@@ -1,5 +1,6 @@
 package com.voicepulse.conversation.application.service;
 
+import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.domain.event.BargeInDetected;
@@ -64,6 +65,7 @@ public class ConversationOrchestratorService
     private final @NonNull SyntheticInferenceDelayPort syntheticInferenceDelayPort;
     private final @NonNull SpeechToTextPort speechToTextPort;
     private final @NonNull ExecutorService sttVirtualThreadExecutor;
+    private final @NonNull OutboundAudioStreamingService outboundAudioStreamingService;
 
     @Override
     public ConversationSession startConversation(CallId callId, Instant connectedAt) {
@@ -73,14 +75,20 @@ public class ConversationOrchestratorService
         log.info("Starting conversation session: callId={}, connectedAt={}", callId, connectedAt);
         ConversationSession session = sessionRegistry.getOrCreate(callId, connectedAt);
 
+        boolean greetedNow = false;
         if (session.state() instanceof CallSessionState.Connected) {
             long startNanos = System.nanoTime();
             session.greet(connectedAt);
             session.recordBotPrompt(INITIAL_GREETING_PROMPT, System.nanoTime() - startNanos);
             session.startBotTurn(connectedAt);
+            greetedNow = true;
         }
 
         drainAndPublishEvents(session);
+        if (greetedNow) {
+            outboundAudioStreamingService.streamResponseAsync(
+                    callId, INITIAL_GREETING_PROMPT, connectedAt);
+        }
         return session;
     }
 
@@ -103,13 +111,19 @@ public class ConversationOrchestratorService
         session.recordTurn(timestamp);
 
         CallSessionState resultingState = turnResult.targetState();
-        if (!(resultingState instanceof CallSessionState.HandoffReady)
-                && !(resultingState instanceof CallSessionState.Transferred)
-                && !(resultingState instanceof CallSessionState.Terminated)) {
+        boolean shouldStreamBotSpeech =
+                !(resultingState instanceof CallSessionState.HandoffReady)
+                        && !(resultingState instanceof CallSessionState.Transferred)
+                        && !(resultingState instanceof CallSessionState.Terminated);
+        if (shouldStreamBotSpeech) {
             session.startBotTurn(timestamp);
         }
 
         drainAndPublishEvents(session);
+        if (shouldStreamBotSpeech) {
+            outboundAudioStreamingService.streamResponseAsync(
+                    callId, turnResult.responseText(), timestamp);
+        }
         return session;
     }
 
@@ -119,6 +133,7 @@ public class ConversationOrchestratorService
         Objects.requireNonNull(reason, "reason cannot be null");
         Objects.requireNonNull(terminatedAt, "terminatedAt cannot be null");
 
+        outboundAudioStreamingService.evictCall(callId);
         Optional<ConversationSession> existing = sessionRegistry.find(callId);
         if (existing.isEmpty()) {
             utteranceBufferRegistry.remove(callId);
@@ -168,6 +183,7 @@ public class ConversationOrchestratorService
                         chunk.sequenceNumber(),
                         bargeInResult.rmsEnergy());
 
+                outboundAudioStreamingService.cancelPlayback(callId);
                 session.recordBargeIn(chunk.timestamp());
                 utteranceBufferRegistry.clear(callId);
                 sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId).reset();

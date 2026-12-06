@@ -1,5 +1,7 @@
 package com.voicepulse.conversation.infrastructure.config;
 
+import com.voicepulse.conversation.domain.audio.PcmFrameChunker;
+import com.voicepulse.conversation.domain.audio.PcmResampler;
 import com.voicepulse.conversation.domain.service.SkillGroupRoutingPolicy;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluator;
 import com.voicepulse.conversation.domain.vad.VoiceActivityDetector;
@@ -30,5 +32,17 @@ public class ConversationApplicationConfiguration {
     @ConditionalOnMissingBean
     public SkillGroupRoutingPolicy skillGroupRoutingPolicy() {
         return new SkillGroupRoutingPolicy();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PcmFrameChunker pcmFrameChunker() {
+        return new PcmFrameChunker();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PcmResampler pcmResampler() {
+        return new PcmResampler();
     }
 }

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
@@ -49,7 +50,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -65,6 +68,7 @@ class ConversationOrchestratorServiceTest {
     @Mock private ConversationStatePublisherPort statePublisher;
     @Mock private SyntheticInferenceDelayPort syntheticInferenceDelayPort;
     @Mock private SpeechToTextPort speechToTextPort;
+    @Mock private OutboundAudioStreamingService outboundAudioStreamingService;
 
     @Captor private ArgumentCaptor<CallStateTransitioned> transitionCaptor;
 
@@ -98,7 +102,8 @@ class ConversationOrchestratorServiceTest {
                         statePublisher,
                         syntheticInferenceDelayPort,
                         speechToTextPort,
-                        sttVirtualThreadExecutor);
+                        sttVirtualThreadExecutor,
+                        outboundAudioStreamingService);
         callId = CallId.generate();
         now = Instant.now();
     }
@@ -123,6 +128,9 @@ class ConversationOrchestratorServiceTest {
         CallStateTransitioned event = transitionCaptor.getValue();
         assertThat(event.callId()).isEqualTo(callId);
         assertThat(event.newState()).isInstanceOf(CallSessionState.Greeting.class);
+        verify(outboundAudioStreamingService)
+                .streamResponseAsync(
+                        eq(callId), eq(session.lastBotPrompt().orElseThrow()), eq(now));
     }
 
     @Test
@@ -155,6 +163,8 @@ class ConversationOrchestratorServiceTest {
         TurnCompleted turnEvent = turnCompletedCaptor.getValue();
         assertThat(turnEvent.callId()).isEqualTo(callId);
         assertThat(turnEvent.turnNumber()).isEqualTo(1);
+        verify(outboundAudioStreamingService)
+                .streamResponseAsync(eq(callId), eq("Please confirm."), eq(now));
     }
 
     @Test
@@ -179,7 +189,9 @@ class ConversationOrchestratorServiceTest {
         service.processAudioChunk(chunk);
 
         assertThat(session.turnPhase()).isEqualTo(TurnPhase.LISTENING);
-        verify(callControlDispatcher).dispatch(interruptCaptor.capture());
+        InOrder inOrder = Mockito.inOrder(outboundAudioStreamingService, callControlDispatcher);
+        inOrder.verify(outboundAudioStreamingService).cancelPlayback(callId);
+        inOrder.verify(callControlDispatcher).dispatch(interruptCaptor.capture());
         BargeInInterrupt interrupt = interruptCaptor.getValue();
         assertThat(interrupt.callId()).isEqualTo(callId);
         assertThat(interrupt.sequenceNumber()).isEqualTo(10L);
@@ -499,6 +511,7 @@ class ConversationOrchestratorServiceTest {
 
         assertThat(service.findSession(callId)).isEmpty();
         assertThat(sessionRegistry.activeSessionCount()).isZero();
+        verify(outboundAudioStreamingService).evictCall(callId);
         verify(statePublisher, times(2)).publishStateTransition(transitionCaptor.capture());
         CallStateTransitioned lastTransition = transitionCaptor.getValue();
         assertThat(lastTransition.newState()).isInstanceOf(CallSessionState.Terminated.class);

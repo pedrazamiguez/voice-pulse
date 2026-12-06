@@ -95,6 +95,15 @@ voicepulse:
         min-speech-frames: ${STT_BUFFER_MIN_SPEECH_FRAMES:2}
         max-utterance-duration: ${STT_BUFFER_MAX_UTTERANCE_DURATION:15s}
         max-inter-word-silence: ${STT_BUFFER_MAX_INTER_WORD_SILENCE:500ms}
+    tts:
+      mode: ${TTS_MODE:mock}
+      endpoint-url: ${TTS_ENDPOINT_URL:http://localhost:8880/v1/audio/speech}
+      model: ${TTS_MODEL:kokoro}
+      voice: ${TTS_VOICE:af_heart}
+      response-format: ${TTS_RESPONSE_FORMAT:pcm}
+      source-sample-rate-hz: ${TTS_SOURCE_SAMPLE_RATE_HZ:24000}
+      timeout: ${TTS_TIMEOUT:5s}
+      api-key: ${TTS_API_KEY:}
     tracing:
       enabled: ${OTEL_TRACING_ENABLED:true}
       audio-frame-sample-interval: ${OTEL_AUDIO_FRAME_SAMPLE_INTERVAL:50}
