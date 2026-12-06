@@ -112,6 +112,24 @@ body {
     box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
 }
 
+.badge-call-state {
+    background-color: rgba(148, 163, 184, 0.15);
+    color: var(--vp-text-muted);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.badge-state-active {
+    background-color: rgba(56, 189, 248, 0.15);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.badge-state-handoff {
+    background-color: rgba(16, 185, 129, 0.2);
+    color: var(--vp-success);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
 @keyframes pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.5; }
@@ -370,6 +388,78 @@ input[type="text"]:focus {
 .log-success { color: var(--vp-success); }
 .log-warn { color: var(--vp-warning); }
 .log-error { color: var(--vp-danger); }
+
+/* Live Transcript Captions */
+.captions-section {
+    display: flex;
+    flex-direction: column;
+}
+
+.captions-feed {
+    background: var(--vp-bg);
+    border: 1px solid var(--vp-border);
+    border-radius: var(--vp-radius);
+    padding: 0.75rem;
+    min-height: 120px;
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.caption-placeholder {
+    color: var(--vp-text-muted);
+    font-size: 0.875rem;
+    font-style: italic;
+}
+
+.caption-row {
+    display: grid;
+    grid-template-columns: 76px 1fr auto;
+    gap: 0.75rem;
+    align-items: baseline;
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    background: rgba(30, 44, 71, 0.45);
+    border-left: 3px solid var(--vp-border);
+    font-size: 0.875rem;
+}
+
+.caption-bot {
+    border-left-color: #38bdf8;
+}
+
+.caption-caller {
+    border-left-color: var(--vp-success);
+}
+
+.caption-system {
+    border-left-color: var(--vp-warning);
+}
+
+.caption-speaker {
+    font-family: var(--vp-font-mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--vp-text-muted);
+}
+
+.caption-bot .caption-speaker { color: #38bdf8; }
+.caption-caller .caption-speaker { color: var(--vp-success); }
+.caption-system .caption-speaker { color: var(--vp-warning); }
+
+.caption-text {
+    color: var(--vp-text);
+    word-break: break-word;
+}
+
+.caption-time {
+    font-family: var(--vp-font-mono);
+    font-size: 0.75rem;
+    color: var(--vp-text-muted);
+}
 
 /* Footer */
 .app-footer {

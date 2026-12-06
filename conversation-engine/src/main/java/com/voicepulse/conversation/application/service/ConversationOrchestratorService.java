@@ -6,6 +6,7 @@ import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferReg
 import com.voicepulse.conversation.domain.event.BargeInDetected;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
 import com.voicepulse.conversation.domain.event.ConversationDomainEvent;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
 import com.voicepulse.conversation.domain.exception.IllegalConversationStateException;
 import com.voicepulse.conversation.domain.model.DialogTurnResult;
@@ -80,6 +81,7 @@ public class ConversationOrchestratorService
             long startNanos = System.nanoTime();
             session.greet(connectedAt);
             session.recordBotPrompt(INITIAL_GREETING_PROMPT, System.nanoTime() - startNanos);
+            session.recordBotUtterance(INITIAL_GREETING_PROMPT, connectedAt);
             session.startBotTurn(connectedAt);
             greetedNow = true;
         }
@@ -105,9 +107,15 @@ public class ConversationOrchestratorService
                 timestamp);
 
         ConversationSession session = sessionRegistry.getOrCreate(callId, timestamp);
+        if (!utterance.isBlank()) {
+            session.recordCallerUtterance(utterance, timestamp);
+        }
 
         DialogTurnResult turnResult = dialogProcessor.processTurn(session, utterance, timestamp);
         session.recordBotPrompt(turnResult.responseText(), turnResult.executionDurationNanos());
+        if (turnResult.responseText() != null && !turnResult.responseText().isBlank()) {
+            session.recordBotUtterance(turnResult.responseText(), timestamp);
+        }
         session.recordTurn(timestamp);
 
         CallSessionState resultingState = turnResult.targetState();
@@ -280,6 +288,8 @@ public class ConversationOrchestratorService
                         statePublisher.publishStateTransition(transitioned);
                 case TurnCompleted turnCompleted ->
                         statePublisher.publishTurnCompleted(turnCompleted);
+                case TranscriptTurnRecorded transcriptTurn ->
+                        statePublisher.publishTranscriptTurn(transcriptTurn);
                 case BargeInDetected bargeIn ->
                         log.debug(
                                 "Barge-in recorded for session: callId={}, at={}",

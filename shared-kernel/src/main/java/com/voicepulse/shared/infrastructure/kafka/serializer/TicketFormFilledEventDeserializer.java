@@ -9,8 +9,11 @@ import com.voicepulse.shared.model.FlightNumber;
 import com.voicepulse.shared.model.Pnr;
 import com.voicepulse.shared.model.RebookingPreference;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -112,26 +115,54 @@ public class TicketFormFilledEventDeserializer implements Deserializer<TicketFor
         if (payloadNode == null || !payloadNode.isObject()) {
             return Map.of();
         }
-        Map<String, Object> payload = new HashMap<>();
+        Map<String, Object> payload = new LinkedHashMap<>();
         Iterator<Map.Entry<String, JsonNode>> fields = payloadNode.fields();
         while (fields.hasNext()) {
             Map.Entry<String, JsonNode> field = fields.next();
             JsonNode valNode = field.getValue();
-            if (valNode.isTextual()) {
-                payload.put(field.getKey(), valNode.asText());
-            } else if (valNode.isInt()) {
-                payload.put(field.getKey(), valNode.asInt());
-            } else if (valNode.isLong()) {
-                payload.put(field.getKey(), valNode.asLong());
-            } else if (valNode.isFloatingPointNumber()) {
-                payload.put(field.getKey(), valNode.asDouble());
-            } else if (valNode.isBoolean()) {
-                payload.put(field.getKey(), valNode.asBoolean());
-            } else if (!valNode.isNull()) {
-                payload.put(field.getKey(), valNode.asText());
+            if (!valNode.isNull()) {
+                payload.put(field.getKey(), fromJsonNode(valNode));
             }
         }
         return Map.copyOf(payload);
+    }
+
+    private static Object fromJsonNode(JsonNode valNode) {
+        if (valNode == null || valNode.isNull()) {
+            return null;
+        }
+        if (valNode.isTextual()) {
+            return valNode.asText();
+        }
+        if (valNode.isInt()) {
+            return valNode.asInt();
+        }
+        if (valNode.isLong()) {
+            return valNode.asLong();
+        }
+        if (valNode.isFloatingPointNumber()) {
+            return valNode.asDouble();
+        }
+        if (valNode.isBoolean()) {
+            return valNode.asBoolean();
+        }
+        if (valNode.isArray()) {
+            List<Object> items = new ArrayList<>();
+            for (JsonNode element : valNode) {
+                items.add(fromJsonNode(element));
+            }
+            return Collections.unmodifiableList(items);
+        }
+        if (valNode.isObject()) {
+            Map<String, Object> nested = new LinkedHashMap<>();
+            Iterator<Map.Entry<String, JsonNode>> fields = valNode.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                nested.put(field.getKey(), fromJsonNode(field.getValue()));
+            }
+            return Collections.unmodifiableMap(nested);
+        }
+        return valNode.asText();
     }
 
     @Override

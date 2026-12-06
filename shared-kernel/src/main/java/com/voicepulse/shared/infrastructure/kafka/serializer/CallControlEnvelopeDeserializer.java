@@ -6,6 +6,8 @@ import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTelemetrySignal;
+import com.voicepulse.shared.event.CallTelemetryType;
 import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.model.AudioEncoding;
@@ -107,6 +109,20 @@ public class CallControlEnvelopeDeserializer implements Deserializer<CallControl
                     String bridgeEndpoint = root.get("bridgeEndpoint").asText();
                     yield new OperatorRerouteSignal(
                             callId, sequenceNumber, timestamp, operatorId, bridgeEndpoint);
+                }
+                case "CALL_TELEMETRY_SIGNAL" -> {
+                    if (!root.hasNonNull("telemetryType")) {
+                        throw new SerializationException(
+                                "Missing 'telemetryType' field in CALL_TELEMETRY_SIGNAL JSON");
+                    }
+                    CallTelemetryType telemetryType =
+                            CallTelemetryType.valueOf(root.get("telemetryType").asText());
+                    String state = root.hasNonNull("state") ? root.get("state").asText() : null;
+                    String speaker =
+                            root.hasNonNull("speaker") ? root.get("speaker").asText() : null;
+                    String text = root.hasNonNull("text") ? root.get("text").asText() : null;
+                    yield new CallTelemetrySignal(
+                            callId, sequenceNumber, timestamp, telemetryType, state, speaker, text);
                 }
                 default ->
                         throw new SerializationException(

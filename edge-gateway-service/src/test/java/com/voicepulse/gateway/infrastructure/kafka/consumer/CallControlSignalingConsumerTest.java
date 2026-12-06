@@ -8,10 +8,12 @@ import static org.mockito.Mockito.verify;
 
 import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.CallSessionId;
 import java.time.Instant;
@@ -34,6 +36,8 @@ class CallControlSignalingConsumerTest {
     @Mock private BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
 
     @Mock private ApplyBackpressureUseCase applyBackpressureUseCase;
+
+    @Mock private DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
 
     @InjectMocks private CallControlSignalingConsumer consumer;
 
@@ -65,6 +69,39 @@ class CallControlSignalingConsumerTest {
 
         verify(applyBackpressureUseCase).applyBackpressure(sessionId, true, 85);
         verify(interruptPlaybackUseCase, never()).interruptPlayback(any());
+    }
+
+    @Test
+    @DisplayName(
+            "onCallControlRecord delegates CallTelemetrySignal to DeliverCallerTelemetryUseCase")
+    void delegatesCallTelemetrySignal() {
+        CallId callId = CallId.generate();
+        CallTelemetrySignal signal =
+                CallTelemetrySignal.botTranscript(
+                        callId, 7L, Instant.now(), "Please state your booking reference.");
+        ConsumerRecord<String, CallControlEnvelope> record =
+                new ConsumerRecord<>(TOPIC, 0, 104L, callId.toString(), signal);
+
+        consumer.onCallControlRecord(record);
+
+        verify(deliverCallerTelemetryUseCase).deliverTelemetry(signal);
+        verify(interruptPlaybackUseCase, never()).interruptPlayback(any());
+    }
+
+    @Test
+    @DisplayName("onCallControlRecord isolates DeliverCallerTelemetryUseCase exceptions safely")
+    void isolatesTelemetryExceptions() {
+        CallId callId = CallId.generate();
+        CallTelemetrySignal signal =
+                CallTelemetrySignal.callState(callId, 8L, Instant.now(), "GREETING");
+        ConsumerRecord<String, CallControlEnvelope> record =
+                new ConsumerRecord<>(TOPIC, 0, 105L, callId.toString(), signal);
+
+        doThrow(new RuntimeException("Simulated telemetry failure"))
+                .when(deliverCallerTelemetryUseCase)
+                .deliverTelemetry(signal);
+
+        assertThatCode(() -> consumer.onCallControlRecord(record)).doesNotThrowAnyException();
     }
 
     @Test

@@ -3,6 +3,8 @@ package com.voicepulse.conversation.domain.event;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.voicepulse.conversation.domain.model.ConversationTurn;
+import com.voicepulse.conversation.domain.model.TranscriptSpeaker;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.shared.model.CallId;
 import java.time.Instant;
@@ -116,7 +118,9 @@ class ConversationDomainEventTest {
             ConversationDomainEvent[] events = {
                 new CallStateTransitioned(callId, state, new CallSessionState.Greeting(now), now),
                 new TurnCompleted(callId, 1, state, now),
-                new BargeInDetected(callId, state, now)
+                new BargeInDetected(callId, state, now),
+                new TranscriptTurnRecorded(
+                        callId, new ConversationTurn(TranscriptSpeaker.CALLER, "Hello", now), now)
             };
 
             for (ConversationDomainEvent event : events) {
@@ -125,6 +129,7 @@ class ConversationDomainEventTest {
                             case CallStateTransitioned cst -> "TRANSITION";
                             case TurnCompleted tc -> "TURN";
                             case BargeInDetected bid -> "BARGE_IN";
+                            case TranscriptTurnRecorded ttr -> "TRANSCRIPT";
                         };
                 assertThat(type).isNotEmpty();
             }

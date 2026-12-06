@@ -41,6 +41,7 @@ class VoicePulseSoftphone {
             btnMute: document.getElementById('btn-mute'),
             btnMuteLabel: document.getElementById('btn-mute-label'),
             connectionBadge: document.getElementById('connection-badge'),
+            callStateBadge: document.getElementById('call-state-badge'),
             vuBar: document.getElementById('vu-meter-bar'),
             vuValue: document.getElementById('vu-level-value'),
             metricDuration: document.getElementById('metric-duration'),
@@ -49,6 +50,8 @@ class VoicePulseSoftphone {
             metricPacketsRecv: document.getElementById('metric-packets-recv'),
             metricBytesSent: document.getElementById('metric-bytes-sent'),
             metricBytesRecv: document.getElementById('metric-bytes-recv'),
+            liveCaptions: document.getElementById('live-captions'),
+            btnClearCaptions: document.getElementById('btn-clear-captions'),
             activityLog: document.getElementById('activity-log'),
             btnClearLog: document.getElementById('btn-clear-log')
         };
@@ -62,6 +65,9 @@ class VoicePulseSoftphone {
         this.dom.btnCall.addEventListener('click', () => this.toggleCall());
         this.dom.btnMute.addEventListener('click', () => this.toggleMute());
         this.dom.btnClearLog.addEventListener('click', () => this.clearLog());
+        if (this.dom.btnClearCaptions) {
+            this.dom.btnClearCaptions.addEventListener('click', () => this.clearCaptions());
+        }
     }
 
     generateRandomCallId() {
@@ -204,6 +210,7 @@ class VoicePulseSoftphone {
             this.ws.onopen = () => {
                 this.isConnected = true;
                 this.setConnectionState('STREAMING');
+                this.setCallTurnState('CONNECTED');
                 this.startDurationTimer();
                 this.startVuMeter();
                 this.log(`WebSocket connected! Real-time audio streaming active.`, 'success');
@@ -312,12 +319,91 @@ class VoicePulseSoftphone {
             const msg = JSON.parse(data);
             if (msg.op === 'INTERRUPT' || msg.type === 'OP_INTERRUPT') {
                 this.handleInterrupt();
+                return;
+            }
+            switch (msg.type) {
+                case 'CALL_STATE':
+                    this.setCallTurnState(msg.state || 'ACTIVE');
+                    this.log(`Call state transitioned: ${msg.state || 'ACTIVE'}`, 'info');
+                    break;
+                case 'BOT_TRANSCRIPT':
+                    this.appendCaption('BOT', msg.text, msg.timestamp);
+                    break;
+                case 'USER_TRANSCRIPT':
+                    this.appendCaption('CALLER', msg.text, msg.timestamp);
+                    break;
+                case 'HANDOFF_CONNECTED': {
+                    const handoffState = msg.state || 'HANDOFF_CONNECTED';
+                    const handoffText = msg.text || `Connected to operator ${msg.speaker || ''}`.trim();
+                    this.setCallTurnState(handoffState);
+                    this.appendCaption('SYSTEM', handoffText, msg.timestamp);
+                    this.log(handoffText, 'success');
+                    break;
+                }
+                default:
+                    break;
             }
         } catch (e) {
             if (typeof data === 'string' && data.trim() === 'OP_INTERRUPT') {
                 this.handleInterrupt();
             }
         }
+    }
+
+    setCallTurnState(state) {
+        if (!this.dom.callStateBadge) return;
+        const normalized = String(state || 'IDLE').trim().toUpperCase();
+        this.dom.callStateBadge.className = 'badge badge-call-state';
+        if (normalized === 'HANDOFF_CONNECTED' || normalized === 'TRANSFERRED') {
+            this.dom.callStateBadge.classList.add('badge-state-handoff');
+        } else if (normalized !== 'IDLE' && normalized !== 'TERMINATED') {
+            this.dom.callStateBadge.classList.add('badge-state-active');
+        }
+        this.dom.callStateBadge.textContent = normalized;
+    }
+
+    appendCaption(speaker, text, timestamp) {
+        if (!this.dom.liveCaptions || !text) return;
+        const placeholder = this.dom.liveCaptions.querySelector('.caption-placeholder');
+        if (placeholder) {
+            placeholder.remove();
+        }
+
+        const normalizedSpeaker = String(speaker || 'SYSTEM').toUpperCase();
+        const row = document.createElement('div');
+        row.className = `caption-row caption-${normalizedSpeaker.toLowerCase()}`;
+
+        const speakerSpan = document.createElement('span');
+        speakerSpan.className = 'caption-speaker';
+        speakerSpan.textContent = normalizedSpeaker;
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'caption-text';
+        textSpan.textContent = String(text);
+
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'caption-time';
+        const parsedTime = timestamp ? new Date(timestamp) : new Date();
+        const isoTime = Number.isNaN(parsedTime.getTime())
+            ? new Date().toISOString()
+            : parsedTime.toISOString();
+        timeSpan.textContent = isoTime.substring(11, 19);
+
+        row.appendChild(speakerSpan);
+        row.appendChild(textSpan);
+        row.appendChild(timeSpan);
+
+        this.dom.liveCaptions.appendChild(row);
+        this.dom.liveCaptions.scrollTop = this.dom.liveCaptions.scrollHeight;
+    }
+
+    clearCaptions() {
+        if (!this.dom.liveCaptions) return;
+        this.dom.liveCaptions.textContent = '';
+        const placeholder = document.createElement('div');
+        placeholder.className = 'caption-placeholder';
+        placeholder.textContent = 'Live caller and AI triage captions will appear here once the call starts.';
+        this.dom.liveCaptions.appendChild(placeholder);
     }
 
     stopScheduledPlayback() {
@@ -442,6 +528,7 @@ class VoicePulseSoftphone {
     cleanup() {
         this.isConnected = false;
         this.setConnectionState('DISCONNECTED');
+        this.setCallTurnState('IDLE');
 
         if (this.callTimerId) {
             clearInterval(this.callTimerId);

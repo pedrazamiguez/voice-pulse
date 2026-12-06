@@ -1,6 +1,7 @@
 package com.voicepulse.conversation.domain.ports.outbound;
 
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
 
 /**
@@ -22,4 +23,11 @@ public interface ConversationStatePublisherPort {
      * @param event turn completed event
      */
     void publishTurnCompleted(TurnCompleted event);
+
+    /**
+     * Publishes a newly recorded caller or bot transcript turn event.
+     *
+     * @param event transcript turn recorded event
+     */
+    void publishTranscriptTurn(TranscriptTurnRecorded event);
 }

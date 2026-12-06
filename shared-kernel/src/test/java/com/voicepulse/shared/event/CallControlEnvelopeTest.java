@@ -260,6 +260,52 @@ class CallControlEnvelopeTest {
         assertThat(describeEnvelope(backpressure)).isEqualTo("BACKPRESSURE:PAUSE:90%");
         assertThat(describeEnvelope(reroute))
                 .isEqualTo("REROUTE:op-7:/ws/operators/op-7/calls/123/audio");
+
+        CallControlEnvelope telemetry =
+                CallTelemetrySignal.botTranscript(CALL_ID, 5L, NOW, "Hello passenger.");
+        assertThat(describeEnvelope(telemetry)).isEqualTo("TELEMETRY:BOT_TRANSCRIPT");
+    }
+
+    @Test
+    @DisplayName("Should construct CallTelemetrySignal variants and enforce invariants")
+    void shouldConstructCallTelemetrySignal() {
+        CallTelemetrySignal stateSignal =
+                CallTelemetrySignal.callState(CALL_ID, 1L, NOW, "DISRUPTION_TRIAGE");
+        assertThat(stateSignal.telemetryType()).isEqualTo(CallTelemetryType.CALL_STATE);
+        assertThat(stateSignal.state()).isEqualTo("DISRUPTION_TRIAGE");
+        assertThat(stateSignal.speaker()).isNull();
+        assertThat(stateSignal.text()).isNull();
+
+        CallTelemetrySignal botSignal =
+                CallTelemetrySignal.botTranscript(CALL_ID, 2L, NOW, "  Please state PNR.  ");
+        assertThat(botSignal.telemetryType()).isEqualTo(CallTelemetryType.BOT_TRANSCRIPT);
+        assertThat(botSignal.speaker()).isEqualTo("BOT");
+        assertThat(botSignal.text()).isEqualTo("Please state PNR.");
+
+        CallTelemetrySignal userSignal =
+                CallTelemetrySignal.userTranscript(CALL_ID, 3L, NOW, "Alpha 8 Foxtrot 9 Xray 2");
+        assertThat(userSignal.telemetryType()).isEqualTo(CallTelemetryType.USER_TRANSCRIPT);
+        assertThat(userSignal.speaker()).isEqualTo("CALLER");
+        assertThat(userSignal.text()).isEqualTo("Alpha 8 Foxtrot 9 Xray 2");
+
+        CallTelemetrySignal handoffSignal =
+                CallTelemetrySignal.handoffConnected(CALL_ID, 4L, NOW, "op-42");
+        assertThat(handoffSignal.telemetryType()).isEqualTo(CallTelemetryType.HANDOFF_CONNECTED);
+        assertThat(handoffSignal.state()).isEqualTo("HANDOFF_CONNECTED");
+        assertThat(handoffSignal.speaker()).isEqualTo("op-42");
+        assertThat(handoffSignal.text()).isEqualTo("Connected to operator op-42");
+
+        assertThatThrownBy(() -> CallTelemetrySignal.callState(CALL_ID, 1L, NOW, "  "))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> CallTelemetrySignal.botTranscript(CALL_ID, 2L, NOW, ""))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> CallTelemetrySignal.userTranscript(CALL_ID, 3L, NOW, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> CallTelemetrySignal.handoffConnected(CALL_ID, 4L, NOW, " "))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> CallTelemetrySignal.callState(CALL_ID, -1L, NOW, "GREETING"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("sequenceNumber");
     }
 
     private String describeEnvelope(CallControlEnvelope envelope) {
@@ -274,6 +320,7 @@ class CallControlEnvelopeTest {
                             + bp.bufferFillRatioPercent()
                             + "%";
             case OperatorRerouteSignal r -> "REROUTE:" + r.operatorId() + ":" + r.bridgeEndpoint();
+            case CallTelemetrySignal ct -> "TELEMETRY:" + ct.telemetryType().name();
         };
     }
 }

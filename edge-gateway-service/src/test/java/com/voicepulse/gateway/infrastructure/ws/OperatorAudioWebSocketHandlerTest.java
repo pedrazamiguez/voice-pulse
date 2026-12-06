@@ -2,6 +2,7 @@ package com.voicepulse.gateway.infrastructure.ws;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.infrastructure.config.GatewayBridgeProperties;
 import com.voicepulse.gateway.infrastructure.tracing.NoOpWebSocketTraceBridge;
 import com.voicepulse.shared.model.AudioChunk;
@@ -17,6 +19,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.PooledByteBufAllocator;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,6 +46,8 @@ class OperatorAudioWebSocketHandlerTest {
 
     @Mock private BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
 
+    @Mock private DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
+
     private CallBridgeRegistry callBridgeRegistry;
     private OperatorAudioUriParser uriParser;
     private OperatorAudioWebSocketHandler handler;
@@ -56,7 +61,8 @@ class OperatorAudioWebSocketHandlerTest {
                         bridgeOperatorAudioUseCase,
                         callBridgeRegistry,
                         uriParser,
-                        new NoOpWebSocketTraceBridge());
+                        new NoOpWebSocketTraceBridge(),
+                        deliverCallerTelemetryUseCase);
     }
 
     @Test
@@ -155,6 +161,8 @@ class OperatorAudioWebSocketHandlerTest {
 
         handler.handle(session).block();
 
+        verify(deliverCallerTelemetryUseCase)
+                .notifyHandoffConnected(eq(sessionId), eq(operatorId), any(Instant.class));
         verify(bridgeOperatorAudioUseCase).relayOperatorAudio(sessionId, operatorId, pcm);
         verify(bridgeOperatorAudioUseCase).handleOperatorDisconnected(sessionId, operatorId);
         // Simulate Reactor Netty receive releasing original ref for binary frame (retain+release

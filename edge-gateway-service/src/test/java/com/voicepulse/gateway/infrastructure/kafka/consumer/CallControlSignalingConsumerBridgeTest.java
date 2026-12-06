@@ -7,10 +7,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.model.AudioFormat;
@@ -37,6 +39,8 @@ class CallControlSignalingConsumerBridgeTest {
 
     @Mock private ApplyBackpressureUseCase applyBackpressureUseCase;
 
+    @Mock private DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
+
     @InjectMocks private CallControlSignalingConsumer consumer;
 
     @Test
@@ -51,6 +55,8 @@ class CallControlSignalingConsumerBridgeTest {
 
         verify(bridgeOperatorAudioUseCase)
                 .activateBridge(CallSessionId.fromCallId(callId), "op-15", endpoint, ts);
+        verify(deliverCallerTelemetryUseCase)
+                .deliverTelemetry(CallTelemetrySignal.callState(callId, 4L, ts, "TRANSFERRED"));
         verifyNoInteractions(interruptPlaybackUseCase);
     }
 
@@ -91,6 +97,9 @@ class CallControlSignalingConsumerBridgeTest {
                             TOPIC, 0, event.sequenceNumber(), callId.toString(), event));
         }
 
-        verifyNoInteractions(interruptPlaybackUseCase, bridgeOperatorAudioUseCase);
+        verifyNoInteractions(
+                interruptPlaybackUseCase,
+                bridgeOperatorAudioUseCase,
+                deliverCallerTelemetryUseCase);
     }
 }

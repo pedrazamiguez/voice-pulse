@@ -3,10 +3,13 @@ package com.voicepulse.conversation.domain.statemachine;
 import com.voicepulse.conversation.domain.event.BargeInDetected;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
 import com.voicepulse.conversation.domain.event.ConversationDomainEvent;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
 import com.voicepulse.conversation.domain.exception.IllegalConversationStateException;
 import com.voicepulse.conversation.domain.model.AirlineDisruptionTicket;
+import com.voicepulse.conversation.domain.model.ConversationTurn;
 import com.voicepulse.conversation.domain.model.CustomerProfile;
+import com.voicepulse.conversation.domain.model.TranscriptSpeaker;
 import com.voicepulse.conversation.domain.vad.TurnPhase;
 import com.voicepulse.shared.model.CallId;
 import java.time.Instant;
@@ -18,17 +21,21 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Pure domain aggregate root orchestrating conversational state transitions, turn counters,
- * barge-in detection, and domain event accumulation for the SkyWay Airlines Disruption Hotline.
+ * barge-in detection, live transcript capture, and domain event accumulation for the SkyWay
+ * Airlines Disruption Hotline.
  *
  * <p>Enforces strict transition guards per RFC-0003 and disruption-hotline-state-machine.md with
  * zero framework contamination.
  */
 public class ConversationSession {
 
+    private static final CallStateTransitionGuard TRANSITION_GUARD = new CallStateTransitionGuard();
+
     private final ReentrantLock lock = new ReentrantLock();
     private final CallId callId;
     private final Instant createdAt;
     private final List<ConversationDomainEvent> domainEvents;
+    private final ConversationTranscript transcript;
     private CallSessionState state;
     private TurnPhase turnPhase;
     private int turnCount;
@@ -46,6 +53,7 @@ public class ConversationSession {
         this.turnPhase = TurnPhase.LISTENING;
         this.turnCount = 0;
         this.domainEvents = new ArrayList<>();
+        this.transcript = new ConversationTranscript();
     }
 
     /** Factory method creating a new conversation session in {@link CallSessionState.Connected}. */
@@ -63,13 +71,8 @@ public class ConversationSession {
         lock.lock();
         try {
             Objects.requireNonNull(greetedAt, "greetedAt cannot be null");
-            assertNotTerminated("greet");
-
-            if (!(this.state instanceof CallSessionState.Connected)) {
-                throw new IllegalConversationStateException(
-                        "Cannot transition to Greeting from state: " + this.state);
-            }
-
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "greet");
+            TRANSITION_GUARD.assertCanGreet(this.state);
             transitionTo(new CallSessionState.Greeting(greetedAt), greetedAt);
         } finally {
             lock.unlock();
@@ -85,18 +88,11 @@ public class ConversationSession {
     public void promptPassengerDetails(int attemptCount) {
         lock.lock();
         try {
-            assertNotTerminated("promptPassengerDetails");
-
-            if (!(this.state instanceof CallSessionState.Greeting)
-                    && !(this.state instanceof CallSessionState.CollectingPassengerDetails)
-                    && !(this.state instanceof CallSessionState.AwaitingBookingConfirmation)) {
-                throw new IllegalConversationStateException(
-                        "Cannot transition to CollectingPassengerDetails from state: "
-                                + this.state);
-            }
-
-            Instant now = this.lastActivityAt;
-            transitionTo(new CallSessionState.CollectingPassengerDetails(attemptCount), now);
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "promptPassengerDetails");
+            TRANSITION_GUARD.assertCanPromptPassengerDetails(this.state);
+            transitionTo(
+                    new CallSessionState.CollectingPassengerDetails(attemptCount),
+                    this.lastActivityAt);
         } finally {
             lock.unlock();
         }
@@ -114,14 +110,9 @@ public class ConversationSession {
         try {
             Objects.requireNonNull(transcribedPnr, "transcribedPnr cannot be null");
             Objects.requireNonNull(promptedAt, "promptedAt cannot be null");
-            assertNotTerminated("awaitBookingConfirmation");
-
-            if (!(this.state instanceof CallSessionState.CollectingPassengerDetails)) {
-                throw new IllegalConversationStateException(
-                        "Cannot transition to AwaitingBookingConfirmation from state: "
-                                + this.state);
-            }
-
+            TRANSITION_GUARD.assertNotTerminated(
+                    this.callId, this.state, "awaitBookingConfirmation");
+            TRANSITION_GUARD.assertCanAwaitBookingConfirmation(this.state);
             transitionTo(
                     new CallSessionState.AwaitingBookingConfirmation(transcribedPnr, promptedAt),
                     promptedAt);
@@ -147,13 +138,8 @@ public class ConversationSession {
             Objects.requireNonNull(customerName, "customerName cannot be null");
             Objects.requireNonNull(flightNumber, "flightNumber cannot be null");
             Objects.requireNonNull(triagedAt, "triagedAt cannot be null");
-            assertNotTerminated("confirmBooking");
-
-            if (!(this.state instanceof CallSessionState.AwaitingBookingConfirmation)) {
-                throw new IllegalConversationStateException(
-                        "Cannot transition to DisruptionTriage from state: " + this.state);
-            }
-
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "confirmBooking");
+            TRANSITION_GUARD.assertCanConfirmBooking(this.state);
             transitionTo(
                     new CallSessionState.DisruptionTriage(
                             pnr, customerName, flightNumber, triagedAt),
@@ -176,13 +162,8 @@ public class ConversationSession {
         try {
             Objects.requireNonNull(profile, "profile cannot be null");
             Objects.requireNonNull(triagedAt, "triagedAt cannot be null");
-            assertNotTerminated("confirmBooking");
-
-            if (!(this.state instanceof CallSessionState.AwaitingBookingConfirmation)) {
-                throw new IllegalConversationStateException(
-                        "Cannot transition to DisruptionTriage from state: " + this.state);
-            }
-
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "confirmBooking");
+            TRANSITION_GUARD.assertCanConfirmBooking(this.state);
             this.customerProfile = profile;
             transitionTo(
                     new CallSessionState.DisruptionTriage(
@@ -207,7 +188,7 @@ public class ConversationSession {
         lock.lock();
         try {
             Objects.requireNonNull(ticket, "ticket cannot be null");
-            assertNotTerminated("attachDisruptionTicket");
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "attachDisruptionTicket");
 
             if (!this.callId.value().equals(ticket.callId())) {
                 throw new IllegalArgumentException(
@@ -236,13 +217,8 @@ public class ConversationSession {
         try {
             Objects.requireNonNull(ticketId, "ticketId cannot be null");
             Objects.requireNonNull(targetSkillGroup, "targetSkillGroup cannot be null");
-            assertNotTerminated("prepareHandoff");
-
-            if (!(this.state instanceof CallSessionState.DisruptionTriage)) {
-                throw new IllegalConversationStateException(
-                        "Cannot transition to HandoffReady from state: " + this.state);
-            }
-
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "prepareHandoff");
+            TRANSITION_GUARD.assertCanPrepareHandoff(this.state);
             transitionTo(
                     new CallSessionState.HandoffReady(ticketId, targetSkillGroup),
                     this.lastActivityAt);
@@ -263,13 +239,8 @@ public class ConversationSession {
         try {
             Objects.requireNonNull(operatorId, "operatorId cannot be null");
             Objects.requireNonNull(transferredAt, "transferredAt cannot be null");
-            assertNotTerminated("transferToOperator");
-
-            if (!(this.state instanceof CallSessionState.HandoffReady)) {
-                throw new IllegalConversationStateException(
-                        "Cannot transition to Transferred from state: " + this.state);
-            }
-
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "transferToOperator");
+            TRANSITION_GUARD.assertCanTransferToOperator(this.state);
             transitionTo(
                     new CallSessionState.Transferred(operatorId, transferredAt), transferredAt);
         } finally {
@@ -292,7 +263,7 @@ public class ConversationSession {
             Objects.requireNonNull(terminatedAt, "terminatedAt cannot be null");
 
             if (this.state instanceof CallSessionState.Terminated) {
-                return; // Idempotent
+                return;
             }
 
             transitionTo(new CallSessionState.Terminated(reason, terminatedAt), terminatedAt);
@@ -312,7 +283,7 @@ public class ConversationSession {
         lock.lock();
         try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
-            assertNotTerminated("recordTurn");
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "recordTurn");
 
             this.turnCount++;
             this.turnPhase = TurnPhase.LISTENING;
@@ -325,6 +296,31 @@ public class ConversationSession {
     }
 
     /**
+     * Records a spoken caller utterance into the ordered session transcript and emits {@link
+     * TranscriptTurnRecorded}.
+     *
+     * @param text transcribed caller utterance (non-blank)
+     * @param timestamp UTC timestamp of caller utterance
+     * @return recorded immutable {@link ConversationTurn}
+     */
+    public ConversationTurn recordCallerUtterance(String text, Instant timestamp) {
+        return appendTranscriptTurn(
+                TranscriptSpeaker.CALLER, text, timestamp, "recordCallerUtterance");
+    }
+
+    /**
+     * Records a synthesized bot utterance into the ordered session transcript and emits {@link
+     * TranscriptTurnRecorded}.
+     *
+     * @param text synthesized bot response (non-blank)
+     * @param timestamp UTC timestamp of bot utterance
+     * @return recorded immutable {@link ConversationTurn}
+     */
+    public ConversationTurn recordBotUtterance(String text, Instant timestamp) {
+        return appendTranscriptTurn(TranscriptSpeaker.BOT, text, timestamp, "recordBotUtterance");
+    }
+
+    /**
      * Marks the commencement of an active agent speech playback turn.
      *
      * @param timestamp timestamp when agent speech started
@@ -334,7 +330,7 @@ public class ConversationSession {
         lock.lock();
         try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
-            assertNotTerminated("startBotTurn");
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "startBotTurn");
 
             this.turnPhase = TurnPhase.BOT_SPEAKING;
             this.lastActivityAt = timestamp;
@@ -345,8 +341,7 @@ public class ConversationSession {
 
     /**
      * Marks normal completion of bot speech playback, transitioning turn phase to {@link
-     * TurnPhase#LISTENING} so subsequent caller speech is evaluated as standard turn input rather
-     * than a barge-in interruption.
+     * TurnPhase#LISTENING}.
      *
      * @param timestamp timestamp when agent speech completed
      * @throws IllegalConversationStateException if session is terminated
@@ -355,7 +350,7 @@ public class ConversationSession {
         lock.lock();
         try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
-            assertNotTerminated("completeBotTurn");
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "completeBotTurn");
 
             this.turnPhase = TurnPhase.LISTENING;
             this.lastActivityAt = timestamp;
@@ -379,7 +374,7 @@ public class ConversationSession {
                 throw new IllegalArgumentException(
                         "executionDurationNanos cannot be negative: " + executionDurationNanos);
             }
-            assertNotTerminated("recordBotPrompt");
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "recordBotPrompt");
 
             this.lastBotPrompt = prompt;
             this.lastTurnLatencyNanos = executionDurationNanos;
@@ -392,9 +387,6 @@ public class ConversationSession {
      * Records a detected caller barge-in during bot playback, aborting the active bot turn,
      * resetting turn phase to {@link TurnPhase#LISTENING}, and emitting {@link BargeInDetected}.
      *
-     * <p>If currently in {@link CallSessionState.Greeting}, transitions to {@link
-     * CallSessionState.CollectingPassengerDetails} to immediately capture caller input.
-     *
      * @param timestamp timestamp when barge-in was detected
      * @throws IllegalConversationStateException if session is terminated
      */
@@ -402,7 +394,7 @@ public class ConversationSession {
         lock.lock();
         try {
             Objects.requireNonNull(timestamp, "timestamp cannot be null");
-            assertNotTerminated("recordBargeIn");
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, "recordBargeIn");
 
             CallSessionState stateAtBargeIn = this.state;
             this.turnPhase = TurnPhase.LISTENING;
@@ -428,6 +420,18 @@ public class ConversationSession {
             List<ConversationDomainEvent> events = List.copyOf(this.domainEvents);
             this.domainEvents.clear();
             return events;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Returns an immutable chronological snapshot of all recorded conversation transcript turns.
+     */
+    public List<ConversationTurn> transcript() {
+        lock.lock();
+        try {
+            return this.transcript.snapshot();
         } finally {
             lock.unlock();
         }
@@ -522,21 +526,28 @@ public class ConversationSession {
         }
     }
 
+    private ConversationTurn appendTranscriptTurn(
+            TranscriptSpeaker speaker, String text, Instant timestamp, String operation) {
+        lock.lock();
+        try {
+            Objects.requireNonNull(text, "text cannot be null");
+            Objects.requireNonNull(timestamp, "timestamp cannot be null");
+            TRANSITION_GUARD.assertNotTerminated(this.callId, this.state, operation);
+
+            ConversationTurn turn = this.transcript.append(speaker, text, timestamp);
+            this.lastActivityAt = timestamp;
+            this.domainEvents.add(new TranscriptTurnRecorded(this.callId, turn, timestamp));
+            return turn;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     private void transitionTo(CallSessionState newState, Instant timestamp) {
         CallSessionState oldState = this.state;
         this.state = newState;
         this.lastActivityAt = timestamp;
         this.domainEvents.add(
                 new CallStateTransitioned(this.callId, oldState, newState, timestamp));
-    }
-
-    private void assertNotTerminated(String operation) {
-        if (this.state instanceof CallSessionState.Terminated) {
-            throw new IllegalConversationStateException(
-                    "Cannot execute '"
-                            + operation
-                            + "' on terminated conversation session: "
-                            + this.callId);
-        }
     }
 }

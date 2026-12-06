@@ -82,7 +82,13 @@ class SoftphoneWebConfigurationTest {
                 .expectHeader()
                 .contentTypeCompatibleWith(MediaType.TEXT_HTML)
                 .expectBody(String.class)
-                .value(body -> assertThat(body).contains("VoicePulse Softphone"));
+                .value(
+                        body ->
+                                assertThat(body)
+                                        .contains("VoicePulse Softphone")
+                                        .contains("id=\"call-state-badge\"")
+                                        .contains("id=\"live-captions\"")
+                                        .contains("id=\"btn-clear-captions\""));
     }
 
     @Test
@@ -112,7 +118,14 @@ class SoftphoneWebConfigurationTest {
                 .expectHeader()
                 .contentTypeCompatibleWith(MediaType.valueOf("text/javascript"))
                 .expectBody(String.class)
-                .value(body -> assertThat(body).contains("VoicePulseSoftphone"));
+                .value(
+                        body ->
+                                assertThat(body)
+                                        .contains("VoicePulseSoftphone")
+                                        .contains("CALL_STATE")
+                                        .contains("BOT_TRANSCRIPT")
+                                        .contains("USER_TRANSCRIPT")
+                                        .contains("HANDOFF_CONNECTED"));
     }
 
     @Test

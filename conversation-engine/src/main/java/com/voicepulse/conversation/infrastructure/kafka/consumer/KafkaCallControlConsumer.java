@@ -7,6 +7,7 @@ import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.model.CallId;
@@ -94,6 +95,12 @@ public class KafkaCallControlConsumer {
                             "Ignoring OperatorRerouteSignal in conversation control consumer:"
                                     + " callId={}",
                             callId);
+            case CallTelemetrySignal ignored ->
+                    log.debug(
+                            "Ignoring CallTelemetrySignal in conversation control consumer:"
+                                    + " callId={}, type={}",
+                            callId,
+                            ignored.telemetryType());
         }
     }
 }
