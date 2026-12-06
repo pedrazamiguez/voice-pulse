@@ -44,7 +44,7 @@ class MultipartFormBodyBuilderTest {
         // Verify exact WAV payload bytes are preserved inside the body
         byte[] wavHeader = "RIFF".getBytes(StandardCharsets.US_ASCII);
         int riffIndex = indexOfBytes(payload.body(), wavHeader);
-        assertThat(riffIndex).isGreaterThan(0);
+        assertThat(riffIndex).isPositive();
         byte[] extractedWav = new byte[wav.length];
         System.arraycopy(payload.body(), riffIndex, extractedWav, 0, wav.length);
         assertThat(extractedWav).isEqualTo(wav);

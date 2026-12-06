@@ -80,7 +80,8 @@ public class SpeechUtteranceBuffer {
                             && vadResult.rmsEnergy() >= config.minSpeechEnergyThreshold();
 
             if (!isSpeechFrame) {
-                return handleNonSpeechFrame(pcmData, format);
+                handleNonSpeechFrame(pcmData, format);
+                return false;
             }
 
             return handleSpeechFrame(pcmData, format, vadResult.rmsEnergy());
@@ -170,14 +171,14 @@ public class SpeechUtteranceBuffer {
         }
     }
 
-    private boolean handleNonSpeechFrame(byte[] pcmData, AudioFormat format) {
+    private void handleNonSpeechFrame(byte[] pcmData, AudioFormat format) {
         if (speechFrameCount == 0) {
             this.activeFormat = null;
-            return false;
+            return;
         }
         if (speechFrameCount < config.minSpeechFrames()) {
             resetInternal();
-            return false;
+            return;
         }
 
         int maxBytes = maxUtteranceBytes(format);
@@ -191,7 +192,6 @@ public class SpeechUtteranceBuffer {
         if (toStage > 0) {
             pendingSilenceBuffer.write(pcmData, 0, toStage);
         }
-        return false;
     }
 
     private boolean handleSpeechFrame(byte[] pcmData, AudioFormat format, double rmsEnergy) {

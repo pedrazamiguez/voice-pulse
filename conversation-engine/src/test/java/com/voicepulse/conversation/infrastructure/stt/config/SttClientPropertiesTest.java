@@ -102,6 +102,7 @@ class SttClientPropertiesTest {
         @Test
         @DisplayName("Should reject null mode")
         void shouldRejectNullMode() {
+            Duration timeout = Duration.ofSeconds(5);
             assertThatThrownBy(
                             () ->
                                     new SttClientProperties(
@@ -109,7 +110,7 @@ class SttClientPropertiesTest {
                                             "http://localhost:8000/v1/audio/transcriptions",
                                             "whisper-small",
                                             "en",
-                                            Duration.ofSeconds(5),
+                                            timeout,
                                             "",
                                             ""))
                     .isInstanceOf(IllegalArgumentException.class)
@@ -121,6 +122,7 @@ class SttClientPropertiesTest {
         @ValueSource(strings = {"   ", "ftp://localhost:8000", "not-a-url", "http://", "://bad"})
         @DisplayName("Should reject invalid endpointUrl")
         void shouldRejectInvalidEndpointUrl(String invalidUrl) {
+            Duration timeout = Duration.ofSeconds(5);
             assertThatThrownBy(
                             () ->
                                     new SttClientProperties(
@@ -128,7 +130,7 @@ class SttClientPropertiesTest {
                                             invalidUrl,
                                             "whisper-small",
                                             "en",
-                                            Duration.ofSeconds(5),
+                                            timeout,
                                             "",
                                             ""))
                     .isInstanceOf(IllegalArgumentException.class)
@@ -140,6 +142,7 @@ class SttClientPropertiesTest {
         @ValueSource(strings = {"   "})
         @DisplayName("Should reject blank model or language")
         void shouldRejectBlankModelOrLanguage(String blankValue) {
+            Duration timeout = Duration.ofSeconds(5);
             assertThatThrownBy(
                             () ->
                                     new SttClientProperties(
@@ -147,7 +150,7 @@ class SttClientPropertiesTest {
                                             "http://localhost:8000/v1/audio/transcriptions",
                                             blankValue,
                                             "en",
-                                            Duration.ofSeconds(5),
+                                            timeout,
                                             "",
                                             ""))
                     .isInstanceOf(IllegalArgumentException.class)
@@ -160,7 +163,7 @@ class SttClientPropertiesTest {
                                             "http://localhost:8000/v1/audio/transcriptions",
                                             "whisper-small",
                                             blankValue,
-                                            Duration.ofSeconds(5),
+                                            timeout,
                                             "",
                                             ""))
                     .isInstanceOf(IllegalArgumentException.class)
@@ -187,26 +190,18 @@ class SttClientPropertiesTest {
         @Test
         @DisplayName("Should reject invalid buffer thresholds and durations")
         void shouldRejectInvalidBufferProperties() {
-            assertThatThrownBy(
-                            () ->
-                                    new SttBufferProperties(
-                                            0.0, 2, Duration.ofSeconds(15), Duration.ofMillis(500)))
+            Duration maxUtterance = Duration.ofSeconds(15);
+            Duration maxSilence = Duration.ofMillis(500);
+            Duration oneSecond = Duration.ofSeconds(1);
+            Duration twoSeconds = Duration.ofSeconds(2);
+            assertThatThrownBy(() -> new SttBufferProperties(0.0, 2, maxUtterance, maxSilence))
                     .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(
-                            () ->
-                                    new SttBufferProperties(
-                                            500.0,
-                                            0,
-                                            Duration.ofSeconds(15),
-                                            Duration.ofMillis(500)))
+            assertThatThrownBy(() -> new SttBufferProperties(500.0, 0, maxUtterance, maxSilence))
                     .isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(
                             () -> new SttBufferProperties(500.0, 2, Duration.ZERO, Duration.ZERO))
                     .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(
-                            () ->
-                                    new SttBufferProperties(
-                                            500.0, 2, Duration.ofSeconds(1), Duration.ofSeconds(2)))
+            assertThatThrownBy(() -> new SttBufferProperties(500.0, 2, oneSecond, twoSeconds))
                     .isInstanceOf(IllegalArgumentException.class);
         }
 

@@ -23,6 +23,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class SpeechUtteranceBufferRegistry {
 
+    private static final String CALL_ID_NON_NULL = "callId cannot be null";
+
     private final @NonNull SpeechUtteranceBufferConfig bufferConfig;
     private final ConcurrentHashMap<CallId, SpeechUtteranceBuffer> buffers =
             new ConcurrentHashMap<>(4096);
@@ -38,7 +40,7 @@ public class SpeechUtteranceBufferRegistry {
      */
     public boolean recordFrame(
             CallId callId, byte[] pcmData, AudioFormat format, VadEvaluationResult vadResult) {
-        Objects.requireNonNull(callId, "callId cannot be null");
+        Objects.requireNonNull(callId, CALL_ID_NON_NULL);
         Objects.requireNonNull(pcmData, "pcmData cannot be null");
         Objects.requireNonNull(format, "format cannot be null");
         Objects.requireNonNull(vadResult, "vadResult cannot be null");
@@ -55,7 +57,7 @@ public class SpeechUtteranceBufferRegistry {
      * @return drained {@link BufferedUtterance}, or empty if no valid speech was buffered
      */
     public Optional<BufferedUtterance> drainUtterance(CallId callId) {
-        Objects.requireNonNull(callId, "callId cannot be null");
+        Objects.requireNonNull(callId, CALL_ID_NON_NULL);
         SpeechUtteranceBuffer buffer = buffers.get(callId);
         return (buffer != null) ? buffer.drain() : Optional.empty();
     }
@@ -67,7 +69,7 @@ public class SpeechUtteranceBufferRegistry {
      * @param callId unique call identifier
      */
     public void clear(CallId callId) {
-        Objects.requireNonNull(callId, "callId cannot be null");
+        Objects.requireNonNull(callId, CALL_ID_NON_NULL);
         SpeechUtteranceBuffer buffer = buffers.get(callId);
         if (buffer != null) {
             buffer.clear();
@@ -80,7 +82,7 @@ public class SpeechUtteranceBufferRegistry {
      * @param callId unique call identifier
      */
     public void remove(CallId callId) {
-        Objects.requireNonNull(callId, "callId cannot be null");
+        Objects.requireNonNull(callId, CALL_ID_NON_NULL);
         SpeechUtteranceBuffer removed = buffers.remove(callId);
         if (removed != null) {
             removed.clear();

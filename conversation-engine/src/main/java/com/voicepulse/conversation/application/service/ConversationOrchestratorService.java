@@ -229,7 +229,7 @@ public class ConversationOrchestratorService
             return;
         }
 
-        if (transcriptOpt == null || transcriptOpt.isEmpty()) {
+        if (transcriptOpt.isEmpty()) {
             return;
         }
         String transcript = transcriptOpt.get().trim();
