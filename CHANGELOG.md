@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- feat(voice-pipeline): wire CallStarted/CallTerminated signaling and outbound TTS audio envelope ([#171](https://github.com/pedrazamiguez/voice-pulse/issues/171))
+
 ### Changed
 - perf(load-test): harden end-to-end latency visibility, soak stability, and multi-node benchmarking ([#195](https://github.com/pedrazamiguez/voice-pulse/issues/195))
 
