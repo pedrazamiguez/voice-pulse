@@ -15,6 +15,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.voicepulse.conversation.ConversationEngineApplication;
+import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.dialog.ConversationResponseGenerator;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
@@ -187,6 +188,7 @@ class EndToEndMcpTriageIntegrationTest {
     private final ConversationStatePublisherPort statePublisher;
     private final SpeechToTextPort speechToTextPort;
     private final ExecutorService sttVirtualThreadExecutor;
+    private final OutboundAudioStreamingService outboundAudioStreamingService;
 
     private Consumer<String, TicketFormFilledEvent> ticketIntentConsumer;
 
@@ -209,7 +211,8 @@ class EndToEndMcpTriageIntegrationTest {
             @Autowired ConversationStatePublisherPort statePublisher,
             @Autowired SpeechToTextPort speechToTextPort,
             @Autowired @Qualifier("sttVirtualThreadExecutor")
-                    ExecutorService sttVirtualThreadExecutor) {
+                    ExecutorService sttVirtualThreadExecutor,
+            @Autowired OutboundAudioStreamingService outboundAudioStreamingService) {
         this.audioPublisher = audioPublisher;
         this.progressConversationUseCase = progressConversationUseCase;
         this.sessionRegistry = sessionRegistry;
@@ -228,6 +231,7 @@ class EndToEndMcpTriageIntegrationTest {
         this.statePublisher = statePublisher;
         this.speechToTextPort = speechToTextPort;
         this.sttVirtualThreadExecutor = sttVirtualThreadExecutor;
+        this.outboundAudioStreamingService = outboundAudioStreamingService;
     }
 
     @DynamicPropertySource
@@ -545,7 +549,8 @@ class EndToEndMcpTriageIntegrationTest {
                         statePublisher,
                         new NoOpSyntheticInferenceDelayPort(),
                         speechToTextPort,
-                        sttVirtualThreadExecutor);
+                        sttVirtualThreadExecutor,
+                        outboundAudioStreamingService);
 
         CallId callId = CallId.generate();
         Instant t0 = Instant.parse("2026-11-11T09:20:00Z");

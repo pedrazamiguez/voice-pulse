@@ -16,9 +16,12 @@ import static org.mockito.Mockito.when;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
+import com.voicepulse.conversation.application.audio.OutboundPlaybackRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.application.service.ConversationOrchestratorService;
+import com.voicepulse.conversation.domain.audio.PcmFrameChunker;
 import com.voicepulse.conversation.domain.model.DialogTurnResult;
 import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
@@ -29,6 +32,8 @@ import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluator;
 import com.voicepulse.conversation.domain.vad.SpeechUtteranceBufferConfig;
 import com.voicepulse.conversation.domain.vad.SyntheticAudioTestFactory;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpOutboundAudioPublisherPort;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpTextToSpeechPort;
 import com.voicepulse.conversation.infrastructure.stt.config.SttClientProperties;
 import com.voicepulse.conversation.infrastructure.stt.config.SttProcessingMode;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
@@ -213,6 +218,14 @@ class OpenAiCompatibleSttAdapterWireMockTest {
         SpeechUtteranceBufferRegistry bufferRegistry =
                 new SpeechUtteranceBufferRegistry(SpeechUtteranceBufferConfig.defaultConfig());
 
+        OutboundAudioStreamingService outboundAudioStreamingService =
+                new OutboundAudioStreamingService(
+                        new NoOpTextToSpeechPort(),
+                        new NoOpOutboundAudioPublisherPort(),
+                        new OutboundPlaybackRegistry(),
+                        new PcmFrameChunker(),
+                        virtualThreadExecutor);
+
         ConversationOrchestratorService orchestrator =
                 new ConversationOrchestratorService(
                         sessionRegistry,
@@ -223,7 +236,8 @@ class OpenAiCompatibleSttAdapterWireMockTest {
                         statePublisher,
                         syntheticInferenceDelayPort,
                         adapter,
-                        virtualThreadExecutor);
+                        virtualThreadExecutor,
+                        outboundAudioStreamingService);
 
         wireMockServer.stubFor(
                 post(urlEqualTo("/v1/audio/transcriptions"))
