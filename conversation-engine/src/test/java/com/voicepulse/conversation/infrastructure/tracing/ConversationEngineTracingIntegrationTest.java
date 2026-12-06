@@ -1,6 +1,7 @@
 package com.voicepulse.conversation.infrastructure.tracing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.voicepulse.conversation.ConversationEngineApplication;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
@@ -14,10 +15,13 @@ import com.voicepulse.shared.model.CallId;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
@@ -105,15 +109,34 @@ class ConversationEngineTracingIntegrationTest {
             byte[] speechPcm = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 16000);
             sendWithTraceParent(producerTemplate, callId, 0L, speechPcm, incomingTraceparent);
 
-            ConsumerRecord<String, byte[]> record =
-                    KafkaTestUtils.getSingleRecord(
-                            consumer, "telephony.calls.control", Duration.ofSeconds(15));
-            assertThat(record.key()).isEqualTo(callId.toString());
-            Header traceparentHeader =
-                    record.headers().lastHeader(W3cTraceConstants.TRACEPARENT_HEADER);
-            assertThat(traceparentHeader).isNotNull();
-            String propagated = new String(traceparentHeader.value(), StandardCharsets.UTF_8);
-            assertThat(propagated).contains(traceId);
+            List<ConsumerRecord<String, byte[]>> matched = new ArrayList<>();
+            await().atMost(Duration.ofSeconds(15))
+                    .untilAsserted(
+                            () -> {
+                                ConsumerRecords<String, byte[]> records =
+                                        consumer.poll(Duration.ofMillis(200));
+                                for (ConsumerRecord<String, byte[]> rec : records) {
+                                    if (callId.toString().equals(rec.key())) {
+                                        matched.add(rec);
+                                    }
+                                }
+                                assertThat(matched)
+                                        .anyMatch(
+                                                rec ->
+                                                        new String(
+                                                                        rec.value(),
+                                                                        StandardCharsets.UTF_8)
+                                                                .contains("BARGE_IN_INTERRUPT"));
+                            });
+
+            for (ConsumerRecord<String, byte[]> record : matched) {
+                assertThat(record.key()).isEqualTo(callId.toString());
+                Header traceparentHeader =
+                        record.headers().lastHeader(W3cTraceConstants.TRACEPARENT_HEADER);
+                assertThat(traceparentHeader).isNotNull();
+                String propagated = new String(traceparentHeader.value(), StandardCharsets.UTF_8);
+                assertThat(propagated).contains(traceId);
+            }
         } finally {
             producerFactory.destroy();
         }
