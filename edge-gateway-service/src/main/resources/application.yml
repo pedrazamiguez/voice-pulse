@@ -56,6 +56,9 @@ voicepulse:
         acks: ${GATEWAY_KAFKA_CONTROL_ACKS:all}
         enable-idempotence: ${GATEWAY_KAFKA_CONTROL_IDEMPOTENCE:true}
         send-timeout: ${GATEWAY_KAFKA_CONTROL_SEND_TIMEOUT:3s}
+      outbound-consumer:
+        consumer-group: ${GATEWAY_KAFKA_OUTBOUND_CONSUMER_GROUP:edge-gateway-outbound-workers}
+        concurrency: ${GATEWAY_KAFKA_OUTBOUND_CONSUMER_CONCURRENCY:4}
 
 management:
   endpoints:
