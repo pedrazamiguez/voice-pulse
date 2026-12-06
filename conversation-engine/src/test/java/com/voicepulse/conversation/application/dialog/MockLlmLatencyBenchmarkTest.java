@@ -18,6 +18,7 @@ import com.voicepulse.conversation.domain.ports.outbound.OperatorRoutingPort;
 import com.voicepulse.conversation.domain.ports.outbound.TicketIntentPublisherPort;
 import com.voicepulse.conversation.domain.service.SkillGroupRoutingPolicy;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.DisruptionReason;
 import com.voicepulse.shared.model.FlightNumber;
@@ -97,7 +98,9 @@ class MockLlmLatencyBenchmarkTest {
                         new SkillGroupRoutingPolicy());
         processor =
                 new MockLlmConversationProcessor(
-                        new ConversationResponseGenerator(), triageCoordinator);
+                        new ConversationResponseGenerator(),
+                        triageCoordinator,
+                        new NoOpSyntheticInferenceDelayPort());
     }
 
     @Test

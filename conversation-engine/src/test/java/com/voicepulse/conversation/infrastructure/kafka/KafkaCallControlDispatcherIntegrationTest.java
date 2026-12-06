@@ -33,6 +33,8 @@ import org.springframework.test.annotation.DirtiesContext;
 @SpringBootTest(
         properties = {
             "voicepulse.conversation.kafka.enabled=true",
+            "voicepulse.conversation.kafka.concurrency=2",
+            "voicepulse.conversation.kafka.control-consumer.concurrency=1",
             "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
             "voicepulse.kafka.topics.raw.name=telephony.calls.raw",
             "voicepulse.kafka.topics.raw.partitions=12",

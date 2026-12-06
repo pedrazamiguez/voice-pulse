@@ -37,6 +37,7 @@ class KafkaAudioFrameDispatcherTest {
     private static final Duration TIMEOUT = Duration.ofMillis(200);
 
     @Mock private KafkaTemplate<String, AudioChunkEnvelope> kafkaTemplate;
+    @Mock private KafkaAckCallback ackCallback;
 
     @Captor private ArgumentCaptor<ProducerRecord<String, AudioChunkEnvelope>> recordCaptor;
 
@@ -51,6 +52,7 @@ class KafkaAudioFrameDispatcherTest {
                 new GatewayKafkaProperties(
                         TOPIC,
                         "telephony.calls.control",
+                        "telephony.calls.outbound",
                         "edge-gateway-control-workers",
                         TIMEOUT,
                         33554432L,
@@ -59,13 +61,15 @@ class KafkaAudioFrameDispatcherTest {
                         Duration.ofMillis(5),
                         "lz4",
                         "1",
-                        4);
+                        4,
+                        false);
         dispatcher =
                 new KafkaAudioFrameDispatcher(
                         kafkaTemplate,
                         properties,
                         metricsTracker,
-                        KafkaHeadersTracePropagator.noOp());
+                        KafkaHeadersTracePropagator.noOp(),
+                        ackCallback);
     }
 
     @Test
@@ -110,6 +114,7 @@ class KafkaAudioFrameDispatcherTest {
 
         assertThat(dispatcher.getMetrics().successfulPublishedFrames()).isEqualTo(1L);
         assertThat(dispatcher.getMetrics().failedPublishedFrames()).isZero();
+        verify(ackCallback).onAck(callId, envelope);
     }
 
     @Test

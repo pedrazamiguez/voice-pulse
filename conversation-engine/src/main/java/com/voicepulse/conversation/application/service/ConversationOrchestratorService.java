@@ -1,20 +1,27 @@
 package com.voicepulse.conversation.application.service;
 
+import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
+import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.domain.event.BargeInDetected;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
 import com.voicepulse.conversation.domain.event.ConversationDomainEvent;
+import com.voicepulse.conversation.domain.event.TranscriptTurnRecorded;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
+import com.voicepulse.conversation.domain.exception.IllegalConversationStateException;
 import com.voicepulse.conversation.domain.model.DialogTurnResult;
 import com.voicepulse.conversation.domain.ports.inbound.ProcessAudioChunkUseCase;
 import com.voicepulse.conversation.domain.ports.inbound.ProgressConversationUseCase;
 import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationStatePublisherPort;
+import com.voicepulse.conversation.domain.ports.outbound.SpeechToTextPort;
+import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelayPort;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluationResult;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluator;
+import com.voicepulse.conversation.domain.vad.BufferedUtterance;
 import com.voicepulse.conversation.domain.vad.TrailingSilenceEvaluator;
 import com.voicepulse.conversation.domain.vad.TurnPhase;
 import com.voicepulse.conversation.domain.vad.VadEvaluationResult;
@@ -25,6 +32,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,12 +55,18 @@ public class ConversationOrchestratorService
     private static final String INITIAL_GREETING_PROMPT =
             "Welcome to the Airline Disruption Hotline. To quickly assist you, please state your"
                     + " six-character booking reference or PNR.";
+    private static final String SYNTHETIC_VAD_UTTERANCE = "synthetic vad turn";
 
     private final @NonNull ConversationSessionRegistry sessionRegistry;
+    private final @NonNull SpeechUtteranceBufferRegistry utteranceBufferRegistry;
     private final @NonNull ConversationDialogProcessorPort dialogProcessor;
     private final @NonNull BargeInEvaluator bargeInEvaluator;
     private final @NonNull CallControlDispatcherPort callControlDispatcher;
     private final @NonNull ConversationStatePublisherPort statePublisher;
+    private final @NonNull SyntheticInferenceDelayPort syntheticInferenceDelayPort;
+    private final @NonNull SpeechToTextPort speechToTextPort;
+    private final @NonNull ExecutorService sttVirtualThreadExecutor;
+    private final @NonNull OutboundAudioStreamingService outboundAudioStreamingService;
 
     @Override
     public ConversationSession startConversation(CallId callId, Instant connectedAt) {
@@ -61,14 +76,21 @@ public class ConversationOrchestratorService
         log.info("Starting conversation session: callId={}, connectedAt={}", callId, connectedAt);
         ConversationSession session = sessionRegistry.getOrCreate(callId, connectedAt);
 
+        boolean greetedNow = false;
         if (session.state() instanceof CallSessionState.Connected) {
             long startNanos = System.nanoTime();
             session.greet(connectedAt);
             session.recordBotPrompt(INITIAL_GREETING_PROMPT, System.nanoTime() - startNanos);
+            session.recordBotUtterance(INITIAL_GREETING_PROMPT, connectedAt);
             session.startBotTurn(connectedAt);
+            greetedNow = true;
         }
 
         drainAndPublishEvents(session);
+        if (greetedNow) {
+            outboundAudioStreamingService.streamResponseAsync(
+                    callId, INITIAL_GREETING_PROMPT, connectedAt);
+        }
         return session;
     }
 
@@ -85,20 +107,59 @@ public class ConversationOrchestratorService
                 timestamp);
 
         ConversationSession session = sessionRegistry.getOrCreate(callId, timestamp);
+        if (!utterance.isBlank()) {
+            session.recordCallerUtterance(utterance, timestamp);
+        }
 
         DialogTurnResult turnResult = dialogProcessor.processTurn(session, utterance, timestamp);
         session.recordBotPrompt(turnResult.responseText(), turnResult.executionDurationNanos());
+        if (turnResult.responseText() != null && !turnResult.responseText().isBlank()) {
+            session.recordBotUtterance(turnResult.responseText(), timestamp);
+        }
         session.recordTurn(timestamp);
 
         CallSessionState resultingState = turnResult.targetState();
-        if (!(resultingState instanceof CallSessionState.HandoffReady)
-                && !(resultingState instanceof CallSessionState.Transferred)
-                && !(resultingState instanceof CallSessionState.Terminated)) {
+        boolean shouldStreamBotSpeech =
+                !(resultingState instanceof CallSessionState.HandoffReady)
+                        && !(resultingState instanceof CallSessionState.Transferred)
+                        && !(resultingState instanceof CallSessionState.Terminated);
+        if (shouldStreamBotSpeech) {
             session.startBotTurn(timestamp);
         }
 
         drainAndPublishEvents(session);
+        if (shouldStreamBotSpeech) {
+            outboundAudioStreamingService.streamResponseAsync(
+                    callId, turnResult.responseText(), timestamp);
+        }
         return session;
+    }
+
+    @Override
+    public void terminateConversation(CallId callId, String reason, Instant terminatedAt) {
+        Objects.requireNonNull(callId, "callId cannot be null");
+        Objects.requireNonNull(reason, "reason cannot be null");
+        Objects.requireNonNull(terminatedAt, "terminatedAt cannot be null");
+
+        outboundAudioStreamingService.evictCall(callId);
+        Optional<ConversationSession> existing = sessionRegistry.find(callId);
+        if (existing.isEmpty()) {
+            utteranceBufferRegistry.remove(callId);
+            log.debug(
+                    "Ignoring terminateConversation for unknown or already evicted callId={}",
+                    callId);
+            return;
+        }
+
+        ConversationSession session = existing.get();
+        session.terminate(reason, terminatedAt);
+        drainAndPublishEvents(session);
+        sessionRegistry.remove(callId);
+        utteranceBufferRegistry.remove(callId);
+        log.info(
+                "Terminated and evicted conversation session: callId={}, reason={}",
+                callId,
+                reason);
     }
 
     @Override
@@ -115,6 +176,7 @@ public class ConversationOrchestratorService
         ConversationSession session = sessionRegistry.getOrCreate(callId, chunk.timestamp());
 
         if (session.isTerminated()) {
+            utteranceBufferRegistry.remove(callId);
             return;
         }
 
@@ -129,7 +191,10 @@ public class ConversationOrchestratorService
                         chunk.sequenceNumber(),
                         bargeInResult.rmsEnergy());
 
+                outboundAudioStreamingService.cancelPlayback(callId);
                 session.recordBargeIn(chunk.timestamp());
+                utteranceBufferRegistry.clear(callId);
+                sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId).reset();
                 callControlDispatcher.dispatch(
                         new BargeInInterrupt(callId, chunk.sequenceNumber(), chunk.timestamp()));
                 drainAndPublishEvents(session);
@@ -137,10 +202,11 @@ public class ConversationOrchestratorService
             }
         }
 
-        // 2. Continuous VAD analysis & Turn boundary detection
+        // 2. Continuous VAD analysis, utterance buffering, & turn boundary detection
         TrailingSilenceEvaluator trailingSilenceEvaluator =
                 sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId);
         VadEvaluationResult vadResult = trailingSilenceEvaluator.evaluate(chunk.pcmData());
+        utteranceBufferRegistry.recordFrame(callId, chunk.pcmData(), chunk.format(), vadResult);
 
         if (vadResult.turnBoundaryDetected()) {
             log.debug(
@@ -148,9 +214,70 @@ public class ConversationOrchestratorService
                     callId,
                     vadResult.contiguousSilenceMs());
             trailingSilenceEvaluator.reset();
+            utteranceBufferRegistry
+                    .drainUtterance(callId)
+                    .ifPresent(utterance -> dispatchSttAsync(callId, utterance, chunk.timestamp()));
+            if (syntheticInferenceDelayPort.shouldTriggerOnVadTurnBoundary()) {
+                DialogTurnResult turnResult =
+                        dialogProcessor.processTurn(
+                                session, SYNTHETIC_VAD_UTTERANCE, chunk.timestamp());
+                session.recordBotPrompt(
+                        turnResult.responseText(), turnResult.executionDurationNanos());
+                session.recordTurn(chunk.timestamp());
+            }
         }
 
         drainAndPublishEvents(session);
+    }
+
+    private void dispatchSttAsync(
+            CallId callId, BufferedUtterance utterance, Instant turnTimestamp) {
+        CompletableFuture.runAsync(
+                        () -> transcribeAndProgressTurn(callId, utterance, turnTimestamp),
+                        sttVirtualThreadExecutor)
+                .exceptionally(
+                        ex -> {
+                            log.warn("Asynchronous STT dispatch failed: callId={}", callId, ex);
+                            return null;
+                        });
+    }
+
+    private void transcribeAndProgressTurn(
+            CallId callId, BufferedUtterance utterance, Instant turnTimestamp) {
+        Optional<String> transcriptOpt;
+        try {
+            transcriptOpt =
+                    speechToTextPort.transcribe(callId, utterance.pcmData(), utterance.format());
+        } catch (RuntimeException ex) {
+            log.warn("Speech-to-text transcription failed: callId={}", callId, ex);
+            return;
+        }
+
+        if (transcriptOpt.isEmpty()) {
+            return;
+        }
+        String transcript = transcriptOpt.get().trim();
+        if (transcript.isBlank()) {
+            return;
+        }
+
+        Optional<ConversationSession> activeSession = sessionRegistry.find(callId);
+        if (activeSession.isEmpty() || activeSession.get().isTerminated()) {
+            log.debug(
+                    "Suppressing late STT transcript for inactive or terminated session: callId={}",
+                    callId);
+            return;
+        }
+
+        try {
+            progressTurn(callId, transcript, turnTimestamp);
+        } catch (IllegalConversationStateException ex) {
+            log.debug(
+                    "Suppressing late STT transcript after concurrent session termination:"
+                            + " callId={}",
+                    callId,
+                    ex);
+        }
     }
 
     private void drainAndPublishEvents(ConversationSession session) {
@@ -161,6 +288,8 @@ public class ConversationOrchestratorService
                         statePublisher.publishStateTransition(transitioned);
                 case TurnCompleted turnCompleted ->
                         statePublisher.publishTurnCompleted(turnCompleted);
+                case TranscriptTurnRecorded transcriptTurn ->
+                        statePublisher.publishTranscriptTurn(transcriptTurn);
                 case BargeInDetected bargeIn ->
                         log.debug(
                                 "Barge-in recorded for session: callId={}, at={}",

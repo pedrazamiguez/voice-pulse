@@ -130,6 +130,7 @@ voice-pulse/
 │   └── rfcs/
 ├── scripts/                    # Automation scripts (pre-commit, RAG indexer, MCP servers)
 ├── docker-compose.infra.yml    # KRaft Kafka, Redis 7, and PostgreSQL 16
+├── docker-compose.demo.yml     # Turnkey local voice demo stack (MCP + STT/TTS/LLM + services)
 ├── Makefile                    # Developer ergonomics CLI
 ├── CHANGELOG.md                # Automated Keep a Changelog release history
 ├── AGENTS.md                   # Foundational AI agent directives
@@ -151,7 +152,7 @@ The platform is engineered across 8 phase-gated epics. For detailed phase breakd
 | **Epic 5** | [Runtime MCP Tool Servers & AI Triage Synthesis](docs/plans/epic-5-mcp-plan.md) | **Completed** |
 | **Epic 6** | [Operator Handoff, Redis Presence & Web Console](docs/plans/epic-6-routing-console-plan.md) | **Completed** |
 | **Epic 7** | [10,000 Concurrent Calls Load Testing & Performance Hardening](docs/plans/epic-7-load-observability-plan.md) | **Completed** |
-| **Epic 8** | [Live Voice Pipeline (STT/TTS), Bot Audio Return & End-to-End Demo Stack](docs/plans/epic-8-live-voice-pipeline-plan.md) | **Next** |
+| **Epic 8** | [Live Voice Pipeline (STT/TTS), Bot Audio Return & End-to-End Demo Stack](docs/plans/epic-8-live-voice-pipeline-plan.md) | **Completed** |
 
 ---
 
@@ -180,7 +181,14 @@ make docker-infra
 
 # 4. Run full project check
 make check
+
+# 5. Launch turnkey live voice demo stack (Softphone :8080 + Operator Console :8082)
+make demo                 # Full local AI (Speaches STT + Kokoro TTS + Ollama LLM + MCP)
+# make demo DEMO_MODE=hybrid  # CPU-friendly (live STT/TTS + deterministic Mock LLM + MCP)
+make verify-demo
 ```
+
+See [**docs/engineering/live-demo-guide.md**](docs/engineering/live-demo-guide.md) for the step-by-step live voice walkthrough (including sample PNR `A8F9X2` and barge-in script).
 
 ---
 

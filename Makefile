@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-smoke-ci load-storm load-test
+.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down demo demo-down verify-demo lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-smoke-ci load-storm load-test load-soak load-ab-sampling load-capacity load-multinode
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -17,6 +17,8 @@ RED    := \033[0;31m
 NC     := \033[0m
 
 MVN    := ./mvnw
+
+DEMO_MODE                      ?= local
 
 LOAD_PROFILE                   ?= smoke
 LOAD_HOST                      ?= localhost
@@ -142,6 +144,37 @@ docker-stack-down: ## Stop full VoicePulse stack
 	@printf "$(YELLOW)⏳ Stopping full VoicePulse stack...$(NC)\n"
 	@docker compose down
 	@printf "$(GREEN)✅ Full VoicePulse stack stopped.$(NC)\n"
+
+demo: ## Start turnkey local voice demo stack (DEMO_MODE=local|hybrid|mock|cloud)
+	@printf "$(YELLOW)⏳ Starting VoicePulse live demo stack (DEMO_MODE=$(DEMO_MODE))...$(NC)\n"
+	@case "$(DEMO_MODE)" in \
+		local) \
+			COMPOSE_PROFILES=local-ai STT_MODE=live TTS_MODE=live AI_MODE=live \
+			docker compose -f docker-compose.demo.yml up -d --build ;; \
+		hybrid) \
+			COMPOSE_PROFILES=hybrid STT_MODE=live TTS_MODE=live AI_MODE=mock \
+			docker compose -f docker-compose.demo.yml up -d --build ;; \
+		mock) \
+			COMPOSE_PROFILES= STT_MODE=mock TTS_MODE=mock AI_MODE=mock \
+			docker compose -f docker-compose.demo.yml up -d --build ;; \
+		cloud) \
+			COMPOSE_PROFILES= STT_MODE=live TTS_MODE=live AI_MODE=live \
+			docker compose -f docker-compose.demo.yml up -d --build ;; \
+		*) \
+			printf "$(RED)❌ Invalid DEMO_MODE='$(DEMO_MODE)'. Expected local, hybrid, mock, or cloud.$(NC)\n"; \
+			exit 1 ;; \
+	esac
+	@printf "$(GREEN)✅ VoicePulse demo stack started (DEMO_MODE=$(DEMO_MODE)).$(NC)\n"
+	@printf "   Caller Softphone: $(CYAN)http://localhost:8080/softphone/$(NC)\n"
+	@printf "   Operator Console: $(CYAN)http://localhost:8082/console/$(NC)\n"
+
+demo-down: ## Stop turnkey local voice demo stack (including profiled AI sidecars)
+	@printf "$(YELLOW)⏳ Stopping VoicePulse demo stack...$(NC)\n"
+	@docker compose -f docker-compose.demo.yml --profile local-ai --profile hybrid down
+	@printf "$(GREEN)✅ VoicePulse demo stack stopped.$(NC)\n"
+
+verify-demo: ## Verify demo stack health, MCP servers, Spring services, and active AI sidecars
+	@DEMO_MODE="$(DEMO_MODE)" ./scripts/verify-demo.sh
 
 lint-observability: ## Validate Compose, Prometheus rules, OTel Collector, and Grafana configs
 	@./scripts/lint-observability.sh
@@ -271,4 +304,17 @@ load-test: ## Run configurable Gatling load test (LOAD_PROFILE=$(LOAD_PROFILE))
 	@$(MVN) -pl load-generator test-compile gatling:test \
 		-Dvoicepulse.load.profile=$(LOAD_PROFILE) $(LOAD_JVM_ARGS)
 	@printf "$(GREEN)✅ Gatling load simulation passed.$(NC)\n"
+
+load-soak: ## Run sustained 100-caller soak benchmark with memory & queue depth sampling
+	@./scripts/load-soak-monitor.sh
+
+load-ab-sampling: ## Run 200-caller OTel sampling A/B comparison (1.0 vs 0.10 vs 0.05)
+	@./scripts/load-ab-sampling.sh
+
+load-capacity: ## Run host tuning pre-flight and SIMPLE-mode capacity Gatling test
+	@./scripts/load-capacity-preflight.sh
+	@$(MAKE) load-test LOAD_PROFILE=$(LOAD_PROFILE)
+
+load-multinode: ## Run staged multi-node (1k -> 5k -> 10k) benchmark against docker-compose.multinode.yml
+	@./scripts/load-multinode-staged.sh
 

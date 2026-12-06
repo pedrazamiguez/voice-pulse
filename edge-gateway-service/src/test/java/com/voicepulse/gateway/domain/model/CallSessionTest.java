@@ -156,4 +156,25 @@ class CallSessionTest {
                 (CallSessionState.Disconnected) session.state();
         assertThat(disconnected.reason()).isEqualTo(DisconnectReason.CLIENT_HANGUP);
     }
+
+    @Test
+    @DisplayName(
+            "isAcceptingBotAudio returns true in Connected and Streaming, false in Bridged and"
+                    + " Disconnected")
+    void isAcceptingBotAudioReflectsLifecycleStates() {
+        CallSession session = CallSession.start(sessionId, startTime);
+        assertThat(session.isAcceptingBotAudio()).isTrue();
+
+        session.acceptChunk(createChunk(0L, startTime.plusMillis(20)));
+        assertThat(session.isAcceptingBotAudio()).isTrue();
+
+        session.rerouteToOperator(
+                "op-1",
+                "/ws/operators/op-1/calls/" + sessionId + "/audio",
+                startTime.plusSeconds(1));
+        assertThat(session.isAcceptingBotAudio()).isFalse();
+
+        session.terminate(DisconnectReason.CLIENT_HANGUP, startTime.plusSeconds(2));
+        assertThat(session.isAcceptingBotAudio()).isFalse();
+    }
 }

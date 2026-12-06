@@ -31,6 +31,15 @@ public interface ProgressConversationUseCase {
     ConversationSession progressTurn(CallId callId, String utterance, Instant timestamp);
 
     /**
+     * Terminates an active conversation session and evicts per-session conversational state.
+     *
+     * @param callId unique call identifier
+     * @param reason termination reason
+     * @param terminatedAt timestamp of termination
+     */
+    void terminateConversation(CallId callId, String reason, Instant terminatedAt);
+
+    /**
      * Retrieves the active conversation session if present.
      *
      * @param callId unique call identifier

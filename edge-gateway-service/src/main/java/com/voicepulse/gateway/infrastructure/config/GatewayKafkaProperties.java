@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record GatewayKafkaProperties(
         String topic,
         String controlTopic,
+        String outboundTopic,
         String consumerGroup,
         Duration sendTimeout,
         long bufferMemory,
@@ -16,7 +17,8 @@ public record GatewayKafkaProperties(
         Duration linger,
         String compressionType,
         String acks,
-        int controlConsumerConcurrency) {
+        int controlConsumerConcurrency,
+        boolean echoOnAck) {
 
     public GatewayKafkaProperties {
         if (topic == null || topic.isBlank()) {
@@ -24,6 +26,9 @@ public record GatewayKafkaProperties(
         }
         if (controlTopic == null || controlTopic.isBlank()) {
             throw new IllegalArgumentException("controlTopic must not be blank");
+        }
+        if (outboundTopic == null || outboundTopic.isBlank()) {
+            throw new IllegalArgumentException("outboundTopic must not be blank");
         }
         if (consumerGroup == null || consumerGroup.isBlank()) {
             throw new IllegalArgumentException("consumerGroup must not be blank");

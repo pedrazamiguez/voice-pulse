@@ -13,6 +13,7 @@ import com.voicepulse.shared.model.Pnr;
 import com.voicepulse.shared.model.RebookingPreference;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.apache.kafka.common.errors.SerializationException;
@@ -100,6 +101,69 @@ class TicketFormFilledEventSerializationTest {
                 .containsEntry("voucher_amount", 150.5)
                 .containsEntry("baggage_checked", true)
                 .containsEntry("sequence_offset", 10000000000L);
+    }
+
+    @Test
+    @DisplayName("Should round-trip nested transcript list and map structures losslessly")
+    @SuppressWarnings("unchecked")
+    void shouldRoundTripNestedTranscriptPayloadStructures() {
+        List<Map<String, Object>> transcript =
+                List.of(
+                        Map.of(
+                                "speaker",
+                                "BOT",
+                                "text",
+                                "Welcome to the Airline Disruption Hotline.",
+                                "timestamp",
+                                "2026-12-06T16:57:00Z"),
+                        Map.of(
+                                "speaker",
+                                "CALLER",
+                                "text",
+                                "Alpha 8 Foxtrot 9 Xray 2",
+                                "timestamp",
+                                "2026-12-06T16:57:03Z"));
+        Map<String, Object> payload =
+                Map.of(
+                        "category", "HOTEL_ACCOMMODATION",
+                        "priority", "HIGH",
+                        "summary", "Flight SW-104 disrupted (CANCELED_WEATHER).",
+                        "transcript", transcript,
+                        "metadata", Map.of("attemptCount", 2, "verified", true));
+
+        TicketFormFilledEvent original =
+                Instancio.of(TicketFormFilledEvent.class)
+                        .set(field(TicketFormFilledEvent::callId), CALL_ID)
+                        .set(field(TicketFormFilledEvent::ticketId), TICKET_ID)
+                        .set(field(TicketFormFilledEvent::passengerName), "Andres")
+                        .set(field(TicketFormFilledEvent::pnr), PNR)
+                        .set(field(TicketFormFilledEvent::originalFlightNumber), FLIGHT)
+                        .set(
+                                field(TicketFormFilledEvent::disruptionReason),
+                                DisruptionReason.CANCELED_WEATHER)
+                        .set(
+                                field(TicketFormFilledEvent::rebookingPreference),
+                                RebookingPreference.NEXT_AVAILABLE)
+                        .set(field(TicketFormFilledEvent::hotelRequired), true)
+                        .set(field(TicketFormFilledEvent::specialAssistance), false)
+                        .set(field(TicketFormFilledEvent::targetSkillGroup), "DISRUPTION_DESK_GOLD")
+                        .set(field(TicketFormFilledEvent::payload), payload)
+                        .set(field(TicketFormFilledEvent::timestamp), TIMESTAMP)
+                        .create();
+
+        byte[] bytes = serializer.serialize(TOPIC, original);
+        TicketFormFilledEvent decoded = deserializer.deserialize(TOPIC, bytes);
+
+        assertThat(decoded).isEqualTo(original);
+        assertThat(decoded.payload().get("transcript")).isInstanceOf(List.class);
+        List<Map<String, Object>> decodedTranscript =
+                (List<Map<String, Object>>) decoded.payload().get("transcript");
+        assertThat(decodedTranscript).hasSize(2);
+        assertThat(decodedTranscript.getFirst())
+                .containsEntry("speaker", "BOT")
+                .containsEntry("text", "Welcome to the Airline Disruption Hotline.")
+                .containsEntry("timestamp", "2026-12-06T16:57:00Z");
+        assertThat(decoded.payload().get("metadata")).isInstanceOf(Map.class);
     }
 
     @Test

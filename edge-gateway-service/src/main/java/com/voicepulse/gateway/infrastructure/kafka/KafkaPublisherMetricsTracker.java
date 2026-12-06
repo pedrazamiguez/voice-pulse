@@ -2,6 +2,7 @@ package com.voicepulse.gateway.infrastructure.kafka;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -36,11 +37,37 @@ public class KafkaPublisherMetricsTracker {
                 Timer.builder(METRIC_PUBLISH_SECONDS)
                         .description("Kafka audio frame publish latency distribution")
                         .tag("outcome", "success")
+                        .publishPercentileHistogram(true)
+                        .publishPercentiles(0.5, 0.95, 0.99)
+                        .serviceLevelObjectives(
+                                Duration.ofMillis(1),
+                                Duration.ofMillis(5),
+                                Duration.ofMillis(15),
+                                Duration.ofMillis(30),
+                                Duration.ofMillis(50),
+                                Duration.ofMillis(100),
+                                Duration.ofMillis(250),
+                                Duration.ofMillis(500),
+                                Duration.ofSeconds(1),
+                                Duration.ofSeconds(3))
                         .register(meterRegistry));
         failureTimer.set(
                 Timer.builder(METRIC_PUBLISH_SECONDS)
                         .description("Kafka audio frame publish latency distribution")
                         .tag("outcome", "failure")
+                        .publishPercentileHistogram(true)
+                        .publishPercentiles(0.5, 0.95, 0.99)
+                        .serviceLevelObjectives(
+                                Duration.ofMillis(1),
+                                Duration.ofMillis(5),
+                                Duration.ofMillis(15),
+                                Duration.ofMillis(30),
+                                Duration.ofMillis(50),
+                                Duration.ofMillis(100),
+                                Duration.ofMillis(250),
+                                Duration.ofMillis(500),
+                                Duration.ofSeconds(1),
+                                Duration.ofSeconds(3))
                         .register(meterRegistry));
     }
 

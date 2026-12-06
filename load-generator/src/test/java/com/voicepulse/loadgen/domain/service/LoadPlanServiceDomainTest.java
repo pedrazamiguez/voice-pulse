@@ -2,6 +2,7 @@ package com.voicepulse.loadgen.domain.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 import com.voicepulse.loadgen.domain.model.LoadProfilePreset;
@@ -75,6 +76,39 @@ class LoadPlanServiceDomainTest {
     }
 
     @Test
+    @DisplayName("Resolves soak profile with 100 callers, 30s ramp, and 600s default duration")
+    void resolvesSoakProfile() {
+        stubCommonProperties("soak", "false");
+        stubProfileProperties("soak", "100", "30", "600", "99.5", "50", "150", "300", "1500");
+
+        LoadTestConfig defaultSoak = loadPlanService.buildLoadPlan();
+
+        assertThat(defaultSoak.preset()).isInstanceOf(LoadProfilePreset.Soak.class);
+        assertThat(defaultSoak.preset().profileKey()).isEqualTo("soak");
+        assertThat(defaultSoak.concurrentCallers()).isEqualTo(100);
+        assertThat(defaultSoak.rampDuration()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(defaultSoak.callDuration()).isEqualTo(Duration.ofSeconds(600));
+        assertThat(defaultSoak.sloBudget().maxResponseTimeMs()).isEqualTo(1500);
+    }
+
+    @Test
+    @DisplayName("Resolves soak profile with 900s call duration override")
+    void resolvesSoakProfileWith900sOverride() {
+        stubCommonProperties("soak", "false");
+        stubProfileProperties("soak", "100", "30", null, "99.5", "50", "150", "300", "1500");
+        when(configSource.findRawValue(anyString())).thenReturn(Optional.empty());
+        when(configSource.findRawValue("voicepulse.load.call-duration-seconds"))
+                .thenReturn(Optional.of("900"));
+        when(configSource.requireRawValue("voicepulse.load.call-duration-seconds"))
+                .thenReturn("900");
+
+        LoadTestConfig extendedSoak = loadPlanService.buildLoadPlan();
+
+        assertThat(extendedSoak.preset()).isInstanceOf(LoadProfilePreset.Soak.class);
+        assertThat(extendedSoak.callDuration()).isEqualTo(Duration.ofSeconds(900));
+    }
+
+    @Test
     @DisplayName("Fails fast with IllegalArgumentException on malformed numeric or boolean values")
     void failsFastOnMalformedProperties() {
         when(configSource.requireRawValue("voicepulse.load.profile")).thenReturn("smoke");
@@ -128,8 +162,10 @@ class LoadPlanServiceDomainTest {
             when(configSource.requireRawValue(prefix + "concurrent-callers")).thenReturn(callers);
         }
         when(configSource.requireRawValue(prefix + "ramp-seconds")).thenReturn(rampSeconds);
-        when(configSource.requireRawValue(prefix + "call-duration-seconds"))
-                .thenReturn(callDurationSeconds);
+        if (callDurationSeconds != null) {
+            when(configSource.requireRawValue(prefix + "call-duration-seconds"))
+                    .thenReturn(callDurationSeconds);
+        }
         when(configSource.requireRawValue(prefix + "slo.min-success-rate-percent"))
                 .thenReturn(minSuccessRate);
         when(configSource.requireRawValue(prefix + "slo.max-failed-requests"))

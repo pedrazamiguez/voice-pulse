@@ -52,6 +52,7 @@ services:
         echo "Provisioning VoicePulse Kafka topics..."
         kafka-topics --bootstrap-server voicepulse-kafka:29092 --create --if-not-exists --topic telephony.calls.raw --partitions 12 --replication-factor 1
         kafka-topics --bootstrap-server voicepulse-kafka:29092 --create --if-not-exists --topic telephony.calls.control --partitions 12 --replication-factor 1
+        kafka-topics --bootstrap-server voicepulse-kafka:29092 --create --if-not-exists --topic telephony.calls.outbound --partitions 12 --replication-factor 1
         kafka-topics --bootstrap-server voicepulse-kafka:29092 --create --if-not-exists --topic telephony.tickets.intent --partitions 6 --replication-factor 1
         kafka-topics --bootstrap-server voicepulse-kafka:29092 --create --if-not-exists --topic telephony.calls.dlq --partitions 3 --replication-factor 1
 

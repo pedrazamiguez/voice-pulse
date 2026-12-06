@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.voicepulse</groupId>
         <artifactId>voice-pulse</artifactId>
-        <version>0.9.0</version>
+        <version>0.10.0</version>
     </parent>
 
     <artifactId>routing-handoff-service</artifactId>
@@ -131,6 +131,12 @@
         <dependency>
             <groupId>com.voicepulse</groupId>
             <artifactId>edge-gateway-service</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.voicepulse</groupId>
+            <artifactId>conversation-engine</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>

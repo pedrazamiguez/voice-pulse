@@ -15,8 +15,10 @@ import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.voicepulse.conversation.ConversationEngineApplication;
+import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.dialog.ConversationResponseGenerator;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
+import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.application.service.ConversationOrchestratorService;
 import com.voicepulse.conversation.domain.linguistics.TurnBrevityValidator;
 import com.voicepulse.conversation.domain.model.AirlineDisruptionTicket;
@@ -27,6 +29,7 @@ import com.voicepulse.conversation.domain.ports.outbound.ConversationStatePublis
 import com.voicepulse.conversation.domain.ports.outbound.CustomerLookupPort;
 import com.voicepulse.conversation.domain.ports.outbound.DisruptionTicketPort;
 import com.voicepulse.conversation.domain.ports.outbound.OperatorRoutingPort;
+import com.voicepulse.conversation.domain.ports.outbound.SpeechToTextPort;
 import com.voicepulse.conversation.domain.ports.outbound.TicketIntentPublisherPort;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
@@ -37,6 +40,7 @@ import com.voicepulse.conversation.infrastructure.ai.LiveLlmConversationProcesso
 import com.voicepulse.conversation.infrastructure.ai.LlmPromptBuilder;
 import com.voicepulse.conversation.infrastructure.ai.LlmToolCallDispatcher;
 import com.voicepulse.conversation.infrastructure.ai.OpenAiCompatibleChatClient;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
 import com.voicepulse.conversation.infrastructure.kafka.producer.KafkaTicketIntentPublisher;
 import com.voicepulse.conversation.infrastructure.mcp.McpCrmClientAdapter;
 import com.voicepulse.conversation.infrastructure.mcp.McpRoutingClientAdapter;
@@ -61,6 +65,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -72,6 +77,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -106,6 +112,7 @@ import org.testcontainers.utility.DockerImageName;
             "voicepulse.gateway.audio-publisher=kafka",
             "voicepulse.gateway.kafka.topic=telephony.calls.raw",
             "voicepulse.gateway.kafka.control-topic=telephony.calls.control",
+            "voicepulse.gateway.kafka.outbound-topic=telephony.calls.outbound",
             "voicepulse.gateway.kafka.consumer-group=edge-gateway-control-workers",
             "voicepulse.gateway.kafka.send-timeout=5s",
             "voicepulse.gateway.kafka.buffer-memory=33554432",
@@ -126,6 +133,7 @@ import org.testcontainers.utility.DockerImageName;
             "voicepulse.kafka.topics.dlq.partitions=3",
             "voicepulse.conversation.kafka.consumer-group=e2e-mcp-triage-group",
             "voicepulse.conversation.kafka.concurrency=3",
+            "voicepulse.conversation.kafka.control-consumer.concurrency=1",
             "voicepulse.conversation.kafka.auto-offset-reset=earliest",
             "voicepulse.conversation.kafka.worker-pool-size=8",
             "voicepulse.conversation.mcp.connect-timeout=2s",
@@ -165,6 +173,7 @@ class EndToEndMcpTriageIntegrationTest {
     private final KafkaAudioFramePublisher audioPublisher;
     private final ProgressConversationUseCase progressConversationUseCase;
     private final ConversationSessionRegistry sessionRegistry;
+    private final SpeechUtteranceBufferRegistry utteranceBufferRegistry;
     private final KafkaListenerEndpointRegistry listenerRegistry;
     private final CustomerLookupPort customerLookupPort;
     private final DisruptionTicketPort disruptionTicketPort;
@@ -177,6 +186,9 @@ class EndToEndMcpTriageIntegrationTest {
     private final BargeInEvaluator bargeInEvaluator;
     private final CallControlDispatcherPort callControlDispatcher;
     private final ConversationStatePublisherPort statePublisher;
+    private final SpeechToTextPort speechToTextPort;
+    private final ExecutorService sttVirtualThreadExecutor;
+    private final OutboundAudioStreamingService outboundAudioStreamingService;
 
     private Consumer<String, TicketFormFilledEvent> ticketIntentConsumer;
 
@@ -184,6 +196,7 @@ class EndToEndMcpTriageIntegrationTest {
             @Autowired KafkaAudioFramePublisher audioPublisher,
             @Autowired ProgressConversationUseCase progressConversationUseCase,
             @Autowired ConversationSessionRegistry sessionRegistry,
+            @Autowired SpeechUtteranceBufferRegistry utteranceBufferRegistry,
             @Autowired KafkaListenerEndpointRegistry listenerRegistry,
             @Autowired CustomerLookupPort customerLookupPort,
             @Autowired DisruptionTicketPort disruptionTicketPort,
@@ -195,10 +208,15 @@ class EndToEndMcpTriageIntegrationTest {
             @Autowired ConversationResponseGenerator responseGenerator,
             @Autowired BargeInEvaluator bargeInEvaluator,
             @Autowired CallControlDispatcherPort callControlDispatcher,
-            @Autowired ConversationStatePublisherPort statePublisher) {
+            @Autowired ConversationStatePublisherPort statePublisher,
+            @Autowired SpeechToTextPort speechToTextPort,
+            @Autowired @Qualifier("sttVirtualThreadExecutor")
+                    ExecutorService sttVirtualThreadExecutor,
+            @Autowired OutboundAudioStreamingService outboundAudioStreamingService) {
         this.audioPublisher = audioPublisher;
         this.progressConversationUseCase = progressConversationUseCase;
         this.sessionRegistry = sessionRegistry;
+        this.utteranceBufferRegistry = utteranceBufferRegistry;
         this.listenerRegistry = listenerRegistry;
         this.customerLookupPort = customerLookupPort;
         this.disruptionTicketPort = disruptionTicketPort;
@@ -211,6 +229,9 @@ class EndToEndMcpTriageIntegrationTest {
         this.bargeInEvaluator = bargeInEvaluator;
         this.callControlDispatcher = callControlDispatcher;
         this.statePublisher = statePublisher;
+        this.speechToTextPort = speechToTextPort;
+        this.sttVirtualThreadExecutor = sttVirtualThreadExecutor;
+        this.outboundAudioStreamingService = outboundAudioStreamingService;
     }
 
     @DynamicPropertySource
@@ -521,10 +542,15 @@ class EndToEndMcpTriageIntegrationTest {
         ConversationOrchestratorService liveOrchestrator =
                 new ConversationOrchestratorService(
                         sessionRegistry,
+                        utteranceBufferRegistry,
                         liveProcessor,
                         bargeInEvaluator,
                         callControlDispatcher,
-                        statePublisher);
+                        statePublisher,
+                        new NoOpSyntheticInferenceDelayPort(),
+                        speechToTextPort,
+                        sttVirtualThreadExecutor,
+                        outboundAudioStreamingService);
 
         CallId callId = CallId.generate();
         Instant t0 = Instant.parse("2026-11-11T09:20:00Z");

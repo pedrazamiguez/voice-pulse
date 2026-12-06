@@ -8,7 +8,7 @@ import java.time.Instant;
  * progression.
  */
 public sealed interface ConversationDomainEvent
-        permits CallStateTransitioned, TurnCompleted, BargeInDetected {
+        permits CallStateTransitioned, TurnCompleted, BargeInDetected, TranscriptTurnRecorded {
 
     /** Identifier of the conversational call session. */
     CallId callId();

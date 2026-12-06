@@ -2,14 +2,19 @@ package com.voicepulse.conversation.infrastructure.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
+import com.voicepulse.conversation.application.audio.OutboundPlaybackRegistry;
 import com.voicepulse.conversation.application.dialog.ConversationResponseGenerator;
 import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.application.dialog.MockLlmConversationProcessor;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
+import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.application.service.ConversationOrchestratorService;
 import com.voicepulse.conversation.domain.ports.inbound.ProcessAudioChunkUseCase;
 import com.voicepulse.conversation.domain.ports.inbound.ProgressConversationUseCase;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
+import com.voicepulse.conversation.domain.ports.outbound.SpeechToTextPort;
+import com.voicepulse.conversation.domain.ports.outbound.TextToSpeechPort;
 import com.voicepulse.conversation.domain.service.SkillGroupRoutingPolicy;
 import com.voicepulse.conversation.infrastructure.ai.LiveLlmConversationProcessor;
 import com.voicepulse.conversation.infrastructure.ai.LlmPromptBuilder;
@@ -22,9 +27,23 @@ import com.voicepulse.conversation.infrastructure.fallback.NoOpConversationState
 import com.voicepulse.conversation.infrastructure.fallback.NoOpCustomerLookupPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpDisruptionTicketPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpOperatorRoutingPort;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpOutboundAudioPublisherPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpProcessAudioChunkUseCase;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpProgressConversationUseCase;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSpeechToTextPort;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpTextToSpeechPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpTicketIntentPublisherPort;
+import com.voicepulse.conversation.infrastructure.stt.MockSttAdapter;
+import com.voicepulse.conversation.infrastructure.stt.MultipartFormBodyBuilder;
+import com.voicepulse.conversation.infrastructure.stt.OpenAiCompatibleSttAdapter;
+import com.voicepulse.conversation.infrastructure.stt.PcmToWavEncoder;
+import com.voicepulse.conversation.infrastructure.stt.config.SttClientConfiguration;
+import com.voicepulse.conversation.infrastructure.tts.MockTtsAdapter;
+import com.voicepulse.conversation.infrastructure.tts.OpenAiCompatibleTtsAdapter;
+import com.voicepulse.conversation.infrastructure.tts.TtsAudioNormalizer;
+import com.voicepulse.conversation.infrastructure.tts.WavHeaderStripper;
+import com.voicepulse.conversation.infrastructure.tts.config.TtsClientConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -39,7 +58,12 @@ class ConversationApplicationConfigurationTest {
                     .withUserConfiguration(
                             ConversationApplicationConfiguration.class,
                             AiInferenceConfiguration.class,
+                            SttClientConfiguration.class,
+                            TtsClientConfiguration.class,
                             ConversationSessionRegistry.class,
+                            SpeechUtteranceBufferRegistry.class,
+                            OutboundPlaybackRegistry.class,
+                            OutboundAudioStreamingService.class,
                             ConversationResponseGenerator.class,
                             DisruptionTriageCoordinator.class,
                             MockLlmConversationProcessor.class,
@@ -47,6 +71,14 @@ class ConversationApplicationConfigurationTest {
                             OpenAiCompatibleChatClient.class,
                             LlmToolCallDispatcher.class,
                             LiveLlmConversationProcessor.class,
+                            PcmToWavEncoder.class,
+                            MultipartFormBodyBuilder.class,
+                            MockSttAdapter.class,
+                            OpenAiCompatibleSttAdapter.class,
+                            WavHeaderStripper.class,
+                            TtsAudioNormalizer.class,
+                            MockTtsAdapter.class,
+                            OpenAiCompatibleTtsAdapter.class,
                             ConversationOrchestratorService.class,
                             NoOpProcessAudioChunkUseCase.class,
                             NoOpProgressConversationUseCase.class,
@@ -55,8 +87,12 @@ class ConversationApplicationConfigurationTest {
                             NoOpCustomerLookupPort.class,
                             NoOpDisruptionTicketPort.class,
                             NoOpOperatorRoutingPort.class,
+                            NoOpOutboundAudioPublisherPort.class,
                             NoOpTicketIntentPublisherPort.class,
-                            NoOpConversationDialogProcessorPort.class);
+                            NoOpConversationDialogProcessorPort.class,
+                            NoOpSpeechToTextPort.class,
+                            NoOpSyntheticInferenceDelayPort.class,
+                            NoOpTextToSpeechPort.class);
 
     @Test
     @DisplayName(
@@ -130,6 +166,75 @@ class ConversationApplicationConfigurationTest {
                             assertThat(port)
                                     .isInstanceOf(LiveLlmConversationProcessor.class)
                                     .isNotInstanceOf(NoOpConversationDialogProcessorPort.class);
+                        });
+    }
+
+    @Test
+    @DisplayName(
+            "Default mock STT mode activates MockSttAdapter and supersedes NoOpSpeechToTextPort")
+    void applicationBeans_defaultMockSttModeSelectsMockAdapter() {
+        contextRunner.run(
+                context -> {
+                    assertThat(context).hasSingleBean(SpeechUtteranceBufferRegistry.class);
+                    assertThat(context).hasSingleBean(MockSttAdapter.class);
+                    assertThat(context).doesNotHaveBean(OpenAiCompatibleSttAdapter.class);
+
+                    SpeechToTextPort sttPort = context.getBean(SpeechToTextPort.class);
+                    assertThat(sttPort)
+                            .isInstanceOf(MockSttAdapter.class)
+                            .isNotInstanceOf(NoOpSpeechToTextPort.class);
+                });
+    }
+
+    @Test
+    @DisplayName("Live STT mode activates OpenAiCompatibleSttAdapter and disables MockSttAdapter")
+    void applicationBeans_liveSttModeSelectsLiveAdapter() {
+        contextRunner
+                .withPropertyValues("voicepulse.conversation.stt.mode=live")
+                .run(
+                        context -> {
+                            assertThat(context).hasSingleBean(OpenAiCompatibleSttAdapter.class);
+                            assertThat(context).doesNotHaveBean(MockSttAdapter.class);
+
+                            SpeechToTextPort sttPort = context.getBean(SpeechToTextPort.class);
+                            assertThat(sttPort)
+                                    .isInstanceOf(OpenAiCompatibleSttAdapter.class)
+                                    .isNotInstanceOf(NoOpSpeechToTextPort.class);
+                        });
+    }
+
+    @Test
+    @DisplayName(
+            "Default mock TTS mode activates MockTtsAdapter and supersedes NoOpTextToSpeechPort")
+    void applicationBeans_defaultMockTtsModeSelectsMockAdapter() {
+        contextRunner.run(
+                context -> {
+                    assertThat(context).hasSingleBean(OutboundPlaybackRegistry.class);
+                    assertThat(context).hasSingleBean(OutboundAudioStreamingService.class);
+                    assertThat(context).hasSingleBean(MockTtsAdapter.class);
+                    assertThat(context).doesNotHaveBean(OpenAiCompatibleTtsAdapter.class);
+
+                    TextToSpeechPort ttsPort = context.getBean(TextToSpeechPort.class);
+                    assertThat(ttsPort)
+                            .isInstanceOf(MockTtsAdapter.class)
+                            .isNotInstanceOf(NoOpTextToSpeechPort.class);
+                });
+    }
+
+    @Test
+    @DisplayName("Live TTS mode activates OpenAiCompatibleTtsAdapter and disables MockTtsAdapter")
+    void applicationBeans_liveTtsModeSelectsLiveAdapter() {
+        contextRunner
+                .withPropertyValues("voicepulse.conversation.tts.mode=live")
+                .run(
+                        context -> {
+                            assertThat(context).hasSingleBean(OpenAiCompatibleTtsAdapter.class);
+                            assertThat(context).doesNotHaveBean(MockTtsAdapter.class);
+
+                            TextToSpeechPort ttsPort = context.getBean(TextToSpeechPort.class);
+                            assertThat(ttsPort)
+                                    .isInstanceOf(OpenAiCompatibleTtsAdapter.class)
+                                    .isNotInstanceOf(NoOpTextToSpeechPort.class);
                         });
     }
 }

@@ -59,12 +59,15 @@ class KafkaTicketIntentPublisherTest {
         KafkaTopicSpec control =
                 new KafkaTopicSpec(
                         "telephony.calls.control", 12, (short) 1, Duration.ofHours(1), null);
+        KafkaTopicSpec outbound =
+                new KafkaTopicSpec(
+                        "telephony.calls.outbound", 12, (short) 1, Duration.ofHours(1), null);
         KafkaTopicSpec ticketsIntent =
                 new KafkaTopicSpec(TICKETS_INTENT_TOPIC, 6, (short) 1, Duration.ofHours(168), null);
         KafkaTopicSpec dlq =
                 new KafkaTopicSpec(
                         "telephony.calls.dlq", 3, (short) 1, Duration.ofHours(336), null);
-        topicProperties = new KafkaTopicProperties(raw, control, ticketsIntent, dlq);
+        topicProperties = new KafkaTopicProperties(raw, control, outbound, ticketsIntent, dlq);
 
         publisher = new KafkaTicketIntentPublisher(kafkaTemplate, topicProperties);
     }

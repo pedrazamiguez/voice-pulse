@@ -80,19 +80,47 @@ Testing on a single-host macOS workstation surfaces two concrete local infrastru
 
 ---
 
-## 6. Reproducible Verification Runbook
+## 6. Known Limitations & Planned Benchmark Improvements
+
+The single-host Epic 7 baseline above is complemented by the benchmark hardening deliverables implemented in `#195`:
+
+| Priority | Limitation in Epic 7 Baseline | Implemented Hardening & Verification Path | Status |
+| :--- | :--- | :--- | :--- |
+| **P1** | Fire-and-forget `awaitEcho=false` reported `0 ms` for `p50`–`p99` | Added `GATEWAY_KAFKA_ECHO_ON_ACK=true` (`WebSocketKafkaAckEchoCallback`) + Prometheus `p50`/`p95`/`p99` histograms for `voicepulse_audio_publish_seconds` and `voicepulse_audio_e2e_ingestion_seconds{stage="consumer_ack\|worker_processed"}` | Implemented |
+| **P1** | `OTEL_TRACING_SAMPLING_PROBABILITY="1.0"` saturated 8-core VM at 200 callers | Parameterized `OTEL_TRACING_SAMPLING_PROBABILITY` in `docker-compose.yml`, enabled off-host Gatling targeting (`LOAD_HOST`, `LOAD_PORT`, `LOAD_TLS`), and added `make load-ab-sampling` (`1.0` vs `0.10` vs `0.05`) | Implemented |
+| **P2** | Short `3s`–`5s` peak runs with instant `AI_MODE=mock` | Added `soak` profile (`100` callers, `30s` ramp, `600s`–`900s`), `ConfigurableSyntheticInferenceDelayAdapter` (`AI_MOCK_MIN_LATENCY`, `AI_MOCK_MAX_LATENCY`, `AI_MOCK_TRIGGER_ON_VAD_TURN`), and `make load-soak` | Implemented |
+| **P2** | Coupled `PARANOID` leak detection during capacity bursts | Kept `PARANOID` strictly in `make load-smoke-ci` and `make verify-perf`; added `scripts/load-capacity-preflight.sh` (`SIMPLE` mode, `somaxconn >= 4096`, `ulimit -n >= 65536`) and `make load-capacity` | Implemented |
+| **P3** | Unverified multi-node `storm_surge` (`10,000` callers) | Added `docker-compose.multinode.yml` (3-broker KRaft Kafka, `24` partitions / RF=3, Nginx WS LB, scaled gateway & conversation replicas) and `make load-multinode` (`1,000 -> 5,000 -> 10,000` staged driver) | Implemented (requires multi-node Linux host) |
+
+---
+
+## 7. Reproducible Verification Runbook
 
 ```bash
 # 1. Self-contained CI smoke gate (loopback + Netty PARANOID leak check, no Docker required)
 make load-smoke-ci
 
-# 2. Full-stack containerized smoke gate
+# 2. Full-stack containerized smoke gate with server-side E2E latency percentiles
 make docker-stack && make verify-stack
-LOAD_CALLERS=100 LOAD_RAMP_SECONDS=5 LOAD_CALL_DURATION_SECONDS=5 make load-smoke
+GATEWAY_KAFKA_ECHO_ON_ACK=true docker compose up -d --no-build edge-gateway-service
+LOAD_AWAIT_ECHO=true LOAD_CALLERS=100 LOAD_RAMP_SECONDS=5 LOAD_CALL_DURATION_SECONDS=5 \
+  CONVERSATION_ACTUATOR_URL=http://localhost:8081/actuator make load-smoke
 
-# 3. Performance hardening audit (ArchUnit + PARANOID unit tests + VT pinning trace)
+# 3. 200-caller OTel head-based sampling A/B comparison (1.0 vs 0.10 vs 0.05)
+make load-ab-sampling
+
+# 4. Sustained 10-minute 100-caller soak with synthetic LLM jitter (150ms - 400ms)
+AI_MOCK_MIN_LATENCY=150ms AI_MOCK_MAX_LATENCY=400ms AI_MOCK_TRIGGER_ON_VAD_TURN=true \
+  docker compose up -d --no-build conversation-engine
+make load-soak
+
+# 5. Tuned Linux host multi-node staged storm_surge (1,000 -> 5,000 -> 10,000)
+docker compose -f docker-compose.multinode.yml up -d --build
+make load-multinode
+
+# 6. Performance hardening audit (ArchUnit + PARANOID unit tests + VT pinning trace)
 make verify-perf
 
-# 4. Tear down Docker stack
+# 7. Tear down Docker stack
 make docker-stack-down
 ```

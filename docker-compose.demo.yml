@@ -1,0 +1,301 @@
+include:
+  - docker-compose.infra.yml
+
+services:
+  mcp-crm-server:
+    image: python:3.12-slim
+    container_name: voicepulse-mcp-crm
+    working_dir: /app
+    volumes:
+      - ./scripts/mcp:/app:ro
+    ports:
+      - "8091:8091"
+    environment:
+      MCP_CRM_TRANSPORT: http
+      MCP_CRM_HOST: 0.0.0.0
+      MCP_CRM_PORT: "8091"
+    command:
+      - python3
+      - /app/mcp_crm_server.py
+      - --transport
+      - http
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8091"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    networks:
+      - voicepulse-net
+
+  mcp-ticket-server:
+    image: python:3.12-slim
+    container_name: voicepulse-mcp-ticket
+    working_dir: /app
+    volumes:
+      - ./scripts/mcp:/app:ro
+    ports:
+      - "8092:8092"
+    environment:
+      MCP_TICKET_TRANSPORT: http
+      MCP_TICKET_HOST: 0.0.0.0
+      MCP_TICKET_PORT: "8092"
+    command:
+      - python3
+      - /app/mcp_ticket_server.py
+      - --transport
+      - http
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8092"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/health')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    networks:
+      - voicepulse-net
+
+  mcp-telephony-routing:
+    image: python:3.12-slim
+    container_name: voicepulse-mcp-routing
+    working_dir: /app
+    volumes:
+      - ./scripts/mcp:/app:ro
+    ports:
+      - "8093:8093"
+    environment:
+      MCP_ROUTING_TRANSPORT: http
+      MCP_ROUTING_HOST: 0.0.0.0
+      MCP_ROUTING_PORT: "8093"
+    command:
+      - python3
+      - /app/mcp_telephony_routing_server.py
+      - --transport
+      - http
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8093"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8093/health')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    networks:
+      - voicepulse-net
+
+  stt-whisper:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    container_name: voicepulse-stt-whisper
+    profiles:
+      - local-ai
+      - hybrid
+    ports:
+      - "8000:8000"
+    environment:
+      LOG_LEVEL: info
+    volumes:
+      - stt_hf_cache:/home/ubuntu/.cache/huggingface/hub
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - voicepulse-net
+
+  tts-kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: voicepulse-tts-kokoro
+    profiles:
+      - local-ai
+      - hybrid
+    ports:
+      - "8880:8880"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8880/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - voicepulse-net
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: voicepulse-ollama
+    profiles:
+      - local-ai
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - voicepulse-net
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: voicepulse-ollama-init
+    profiles:
+      - local-ai
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      AI_MODEL: "${AI_MODEL:-llama3.1}"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo "Ensuring Ollama model $${AI_MODEL} is available..."
+        ollama pull "$${AI_MODEL}"
+    networks:
+      - voicepulse-net
+
+  edge-gateway-service:
+    build:
+      context: .
+      dockerfile: edge-gateway-service/Dockerfile
+    container_name: voicepulse-edge-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: voicepulse-kafka:29092
+      GATEWAY_ID: gw-demo-01
+      GATEWAY_NETTY_WORKER_THREADS: "4"
+      GATEWAY_NETTY_DIRECT_ARENAS: "4"
+      GATEWAY_SESSION_INITIAL_CAPACITY: "1024"
+      GATEWAY_KAFKA_ECHO_ON_ACK: "${GATEWAY_KAFKA_ECHO_ON_ACK:-false}"
+      OTEL_TRACING_EXPORT_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: "${GATEWAY_JAVA_TOOL_OPTIONS:-}"
+    depends_on:
+      voicepulse-kafka:
+        condition: service_healthy
+      voicepulse-kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - voicepulse-net
+
+  conversation-engine:
+    build:
+      context: .
+      dockerfile: conversation-engine/Dockerfile
+    container_name: voicepulse-conversation-engine
+    ports:
+      - "8081:8081"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: voicepulse-kafka:29092
+      MCP_CRM_BASE_URL: "${MCP_CRM_BASE_URL:-http://mcp-crm-server:8091}"
+      MCP_TICKET_BASE_URL: "${MCP_TICKET_BASE_URL:-http://mcp-ticket-server:8092}"
+      MCP_ROUTING_BASE_URL: "${MCP_ROUTING_BASE_URL:-http://mcp-telephony-routing:8093}"
+      AI_MODE: "${AI_MODE:-live}"
+      AI_ENDPOINT_URL: "${AI_ENDPOINT_URL:-http://ollama:11434/v1/chat/completions}"
+      AI_MODEL: "${AI_MODEL:-llama3.1}"
+      AI_API_KEY: "${AI_API_KEY:-}"
+      AI_TIMEOUT: "${AI_TIMEOUT:-30s}"
+      STT_MODE: "${STT_MODE:-live}"
+      STT_ENDPOINT_URL: "${STT_ENDPOINT_URL:-http://stt-whisper:8000/v1/audio/transcriptions}"
+      STT_MODEL: "${STT_MODEL:-Systran/faster-whisper-small}"
+      STT_LANGUAGE: "${STT_LANGUAGE:-en}"
+      STT_API_KEY: "${STT_API_KEY:-}"
+      STT_TIMEOUT: "${STT_TIMEOUT:-15s}"
+      TTS_MODE: "${TTS_MODE:-live}"
+      TTS_ENDPOINT_URL: "${TTS_ENDPOINT_URL:-http://tts-kokoro:8880/v1/audio/speech}"
+      TTS_MODEL: "${TTS_MODEL:-kokoro}"
+      TTS_VOICE: "${TTS_VOICE:-af_heart}"
+      TTS_RESPONSE_FORMAT: "${TTS_RESPONSE_FORMAT:-pcm}"
+      TTS_SOURCE_SAMPLE_RATE_HZ: "${TTS_SOURCE_SAMPLE_RATE_HZ:-24000}"
+      TTS_API_KEY: "${TTS_API_KEY:-}"
+      TTS_TIMEOUT: "${TTS_TIMEOUT:-15s}"
+      CONVERSATION_KAFKA_CONCURRENCY: "4"
+      CONVERSATION_WORKER_POOL_SIZE: "8"
+      OTEL_TRACING_EXPORT_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: "${CONVERSATION_JAVA_TOOL_OPTIONS:-}"
+    depends_on:
+      voicepulse-kafka:
+        condition: service_healthy
+      voicepulse-kafka-init:
+        condition: service_completed_successfully
+      mcp-crm-server:
+        condition: service_healthy
+      mcp-ticket-server:
+        condition: service_healthy
+      mcp-telephony-routing:
+        condition: service_healthy
+    networks:
+      - voicepulse-net
+
+  routing-handoff-service:
+    build:
+      context: .
+      dockerfile: routing-handoff-service/Dockerfile
+    container_name: voicepulse-routing-handoff
+    ports:
+      - "8082:8082"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: voicepulse-kafka:29092
+      POSTGRES_URL: jdbc:postgresql://voicepulse-postgres:5432/voicepulse
+      POSTGRES_USER: voicepulse
+      POSTGRES_PASSWORD: voicepulse
+      REDIS_HOST: voicepulse-redis
+      REDIS_PORT: "6379"
+      GATEWAY_WS_BASE_URL: "${GATEWAY_WS_BASE_URL:-ws://localhost:8080}"
+      ROUTING_KAFKA_CONCURRENCY: "4"
+      OTEL_TRACING_EXPORT_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: "${ROUTING_JAVA_TOOL_OPTIONS:-}"
+    depends_on:
+      voicepulse-kafka:
+        condition: service_healthy
+      voicepulse-kafka-init:
+        condition: service_completed_successfully
+      voicepulse-postgres:
+        condition: service_healthy
+      voicepulse-redis:
+        condition: service_healthy
+    networks:
+      - voicepulse-net
+
+volumes:
+  stt_hf_cache:
+    name: voicepulse_stt_hf_cache
+  ollama_data:
+    name: voicepulse_ollama_data
+
+networks:
+  voicepulse-net:
+    name: voicepulse-network
+    driver: bridge

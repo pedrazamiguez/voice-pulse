@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-06
+### Added
+- feat(voice-pipeline): wire CallStarted/CallTerminated signaling and outbound TTS audio envelope ([#171](https://github.com/pedrazamiguez/voice-pulse/issues/171))
+- feat(conversation): implement VAD speech frame buffering and Virtual-Thread STT adapter ([#172](https://github.com/pedrazamiguez/voice-pulse/issues/172))
+- feat(conversation): implement interruptible TTS synthesis and outbound Kafka PCM streaming ([#173](https://github.com/pedrazamiguez/voice-pulse/issues/173))
+- feat(gateway): stream outbound bot TTS audio to caller WebSocket with barge-in and bridge preemption ([#174](https://github.com/pedrazamiguez/voice-pulse/issues/174))
+- feat(voice-pipeline): propagate live spoken transcripts to TicketFormFilledEvent and add softphone captions ([#175](https://github.com/pedrazamiguez/voice-pulse/issues/175))
+- feat(demo): add turnkey local voice demo stack (MCP + STT/TTS/LLM) and live voice E2E suite ([#176](https://github.com/pedrazamiguez/voice-pulse/issues/176))
+
+### Changed
+- perf(load-test): harden end-to-end latency visibility, soak stability, and multi-node benchmarking ([#195](https://github.com/pedrazamiguez/voice-pulse/issues/195))
+- Epic 8: Live Voice Pipeline (STT/TTS), Bot Audio Return & End-to-End Demo Stack ([#170](https://github.com/pedrazamiguez/voice-pulse/issues/170))
+
 ## [0.9.0] - 2026-12-01
 ### Added
 - feat(observability): add Actuator Prometheus baseline, Decorator metering, and SLI instrumentation ([#161](https://github.com/pedrazamiguez/voice-pulse/issues/161))

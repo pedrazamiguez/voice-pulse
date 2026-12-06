@@ -41,6 +41,7 @@ voicepulse:
     kafka:
       topic: telephony.calls.raw
       control-topic: telephony.calls.control
+      outbound-topic: telephony.calls.outbound
       consumer-group: edge-gateway-control-workers
       send-timeout: 3s
       buffer-memory: ${GATEWAY_KAFKA_BUFFER_MEMORY:67108864}
@@ -50,6 +51,14 @@ voicepulse:
       compression-type: ${GATEWAY_KAFKA_COMPRESSION_TYPE:lz4}
       acks: ${GATEWAY_KAFKA_ACKS:1}
       control-consumer-concurrency: ${GATEWAY_KAFKA_CONTROL_CONSUMER_CONCURRENCY:4}
+      echo-on-ack: ${GATEWAY_KAFKA_ECHO_ON_ACK:false}
+      control-producer:
+        acks: ${GATEWAY_KAFKA_CONTROL_ACKS:all}
+        enable-idempotence: ${GATEWAY_KAFKA_CONTROL_IDEMPOTENCE:true}
+        send-timeout: ${GATEWAY_KAFKA_CONTROL_SEND_TIMEOUT:3s}
+      outbound-consumer:
+        consumer-group: ${GATEWAY_KAFKA_OUTBOUND_CONSUMER_GROUP:edge-gateway-outbound-workers}
+        concurrency: ${GATEWAY_KAFKA_OUTBOUND_CONSUMER_CONCURRENCY:4}
 
 management:
   endpoints:

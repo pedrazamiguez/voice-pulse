@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
+import com.voicepulse.gateway.domain.ports.outbound.CallControlPublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
 import com.voicepulse.gateway.infrastructure.config.GatewayDomainConfiguration;
 import com.voicepulse.gateway.infrastructure.config.GatewayKafkaConfiguration;
@@ -36,6 +37,9 @@ class GatewayObservabilityWiringTest {
                     .withBean(
                             OperatorAudioBridgePort.class,
                             () -> mock(OperatorAudioBridgePort.class))
+                    .withBean(
+                            CallControlPublisherPort.class,
+                            () -> mock(CallControlPublisherPort.class))
                     .withUserConfiguration(
                             KafkaPublisherMetricsTracker.class,
                             KafkaAudioFrameDispatcher.class,

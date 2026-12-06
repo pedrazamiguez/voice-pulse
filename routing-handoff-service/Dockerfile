@@ -15,6 +15,7 @@ RUN ./mvnw -B -pl routing-handoff-service -am dependency:go-offline
 
 COPY shared-kernel/src shared-kernel/src
 COPY edge-gateway-service/src edge-gateway-service/src
+COPY conversation-engine/src conversation-engine/src
 COPY routing-handoff-service/src routing-handoff-service/src
 
 RUN ./mvnw -B -pl routing-handoff-service -am install -DskipTests && \

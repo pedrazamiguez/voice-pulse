@@ -7,5 +7,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record KafkaTopicProperties(
         KafkaTopicSpec raw,
         KafkaTopicSpec control,
+        KafkaTopicSpec outbound,
         KafkaTopicSpec ticketsIntent,
         KafkaTopicSpec dlq) {}

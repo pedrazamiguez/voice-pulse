@@ -2,10 +2,12 @@ package com.voicepulse.gateway.infrastructure.ws;
 
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceBridge;
 import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceSession;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallSessionId;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.NonNull;
@@ -38,6 +40,7 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
     private final @NonNull CallBridgeRegistry callBridgeRegistry;
     private final @NonNull OperatorAudioUriParser uriParser;
     private final @NonNull WebSocketTraceBridge traceBridge;
+    private final @NonNull DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
 
     @Override
     public Mono<Void> handle(WebSocketSession session) {
@@ -105,6 +108,7 @@ public class OperatorAudioWebSocketHandler implements WebSocketHandler {
         OperatorAudioEndpoint endpoint = registered.get();
         WebSocketTraceSession traceSession = traceBridge.startSession(session, sessionId);
         AtomicLong sequenceCounter = new AtomicLong(0L);
+        deliverCallerTelemetryUseCase.notifyHandoffConnected(sessionId, operatorId, Instant.now());
         log.info(
                 "Operator audio bridge WebSocket connected: callId={}, operatorId={}",
                 sessionId,

@@ -147,6 +147,10 @@ class EndToEndOperatorHandoffIntegrationTest {
                                 "--voicepulse.gateway.netty.write-buffer-high-water-mark=65536",
                                 "--voicepulse.gateway.kafka.topic=" + TOPIC_CALLS_RAW,
                                 "--voicepulse.gateway.kafka.control-topic=" + TOPIC_CALLS_CONTROL,
+                                "--voicepulse.gateway.kafka.outbound-topic=telephony.calls.outbound",
+                                "--voicepulse.gateway.kafka.control-producer.acks=all",
+                                "--voicepulse.gateway.kafka.control-producer.enable-idempotence=true",
+                                "--voicepulse.gateway.kafka.control-producer.send-timeout=5s",
                                 "--voicepulse.gateway.kafka.consumer-group=edge-gateway-e2e-group",
                                 "--voicepulse.gateway.kafka.send-timeout=5s",
                                 "--voicepulse.gateway.kafka.buffer-memory=33554432",
@@ -155,7 +159,9 @@ class EndToEndOperatorHandoffIntegrationTest {
                                 "--voicepulse.gateway.kafka.linger=5ms",
                                 "--voicepulse.gateway.kafka.compression-type=lz4",
                                 "--voicepulse.gateway.kafka.acks=1",
-                                "--voicepulse.gateway.kafka.control-consumer-concurrency=1");
+                                "--voicepulse.gateway.kafka.control-consumer-concurrency=1",
+                                "--voicepulse.gateway.kafka.outbound-consumer.consumer-group=edge-gateway-outbound-e2e-group",
+                                "--voicepulse.gateway.kafka.outbound-consumer.concurrency=1");
 
         gatewayPort =
                 ((ReactiveWebServerApplicationContext) gatewayContext).getWebServer().getPort();
@@ -541,6 +547,7 @@ class EndToEndOperatorHandoffIntegrationTest {
                             List.of(
                                     new NewTopic(TOPIC_CALLS_RAW, 1, (short) 1),
                                     new NewTopic(TOPIC_CALLS_CONTROL, 1, (short) 1),
+                                    new NewTopic("telephony.calls.outbound", 1, (short) 1),
                                     new NewTopic(TOPIC_TICKETS_INTENT, 1, (short) 1)))
                     .all()
                     .get(15, TimeUnit.SECONDS);

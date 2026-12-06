@@ -105,16 +105,21 @@ public final class DisruptionTicketAssembler {
         }
 
         UUID ticketId = UUID.randomUUID();
-        String category = TicketCategory.resolve(hotelRequired, rebookingPreference).name();
+        String defaultCategory = TicketCategory.resolve(hotelRequired, rebookingPreference).name();
+        String defaultPriority = TicketPriority.resolve(hotelRequired, specialAssistance).name();
 
         Map<String, Object> payload = new HashMap<>();
-        if (customPayload != null) {
-            payload.putAll(customPayload);
-        }
-        payload.put("category", category);
-        payload.put("priority", TicketPriority.HIGH.name());
+        payload.put("category", defaultCategory);
+        payload.put("priority", defaultPriority);
         payload.put("disruptionReason", disruptionReason.name());
         payload.put("rebookingPreference", rebookingPreference.name());
+        if (customPayload != null) {
+            for (Map.Entry<String, Object> entry : customPayload.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    payload.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
 
         return new AirlineDisruptionTicket(
                 ticketId,

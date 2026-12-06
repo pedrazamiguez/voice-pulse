@@ -87,3 +87,29 @@ tests:
             exp_annotations:
               summary: "Excessive audio frame drops (> 5/s)"
               description: "Audio frame drop rate is 10 frames/s for 15s. Check client network stability and Kafka partition ordering."
+
+  - interval: 5s
+    input_series:
+      - series: 'voicepulse_audio_publish_seconds_bucket{outcome="success", le="0.005"}'
+        values: '0+0x12'
+      - series: 'voicepulse_audio_publish_seconds_bucket{outcome="success", le="0.015"}'
+        values: '0+10x12'
+      - series: 'voicepulse_audio_publish_seconds_bucket{outcome="success", le="+Inf"}'
+        values: '0+10x12'
+      - series: 'voicepulse_audio_e2e_ingestion_seconds_bucket{stage="worker_processed", le="0.015"}'
+        values: '0+0x12'
+      - series: 'voicepulse_audio_e2e_ingestion_seconds_bucket{stage="worker_processed", le="0.03"}'
+        values: '0+10x12'
+      - series: 'voicepulse_audio_e2e_ingestion_seconds_bucket{stage="worker_processed", le="+Inf"}'
+        values: '0+10x12'
+    promql_expr_test:
+      - expr: voicepulse:audio_publish_seconds:p95
+        eval_time: 1m
+        exp_samples:
+          - labels: '{__name__="voicepulse:audio_publish_seconds:p95"}'
+            value: 0.014499999999999999
+      - expr: voicepulse:audio_e2e_ingestion_seconds:p95
+        eval_time: 1m
+        exp_samples:
+          - labels: '{__name__="voicepulse:audio_e2e_ingestion_seconds:p95", stage="worker_processed"}'
+            value: 0.029249999999999998

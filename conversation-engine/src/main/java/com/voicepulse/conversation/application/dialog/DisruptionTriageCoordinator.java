@@ -6,6 +6,7 @@ import com.voicepulse.conversation.domain.model.CustomerProfile;
 import com.voicepulse.conversation.domain.model.DisruptionTicketAssembler;
 import com.voicepulse.conversation.domain.model.FrequentFlyerTier;
 import com.voicepulse.conversation.domain.model.OperatorHandoffReceipt;
+import com.voicepulse.conversation.domain.model.TicketPayloadBuilder;
 import com.voicepulse.conversation.domain.model.TicketSubmissionReceipt;
 import com.voicepulse.conversation.domain.ports.outbound.CustomerLookupPort;
 import com.voicepulse.conversation.domain.ports.outbound.DisruptionTicketPort;
@@ -20,6 +21,7 @@ import com.voicepulse.shared.model.FlightNumber;
 import com.voicepulse.shared.model.Pnr;
 import com.voicepulse.shared.model.RebookingPreference;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.NonNull;
@@ -145,9 +147,26 @@ public class DisruptionTriageCoordinator {
                 session.customerProfile()
                         .map(CustomerProfile::frequentFlyerTier)
                         .orElse(FALLBACK_LOYALTY_TIER);
+        String targetSkillGroup =
+                (departmentOverride != null && !departmentOverride.isBlank())
+                        ? departmentOverride.trim()
+                        : skillGroupRoutingPolicy.resolveSkillGroup(
+                                loyaltyTier, specialAssistance, disruptionReason);
+
+        Map<String, Object> enrichedPayload =
+                TicketPayloadBuilder.build(
+                        triage.customerName(),
+                        triage.flightNumber(),
+                        disruptionReason,
+                        preference,
+                        hotelRequired,
+                        specialAssistance,
+                        loyaltyTier,
+                        targetSkillGroup,
+                        session.transcript());
 
         AirlineDisruptionTicket ticket =
-                DisruptionTicketAssembler.assemble(
+                DisruptionTicketAssembler.assembleWithPayload(
                         session.callId().value(),
                         triage.customerName(),
                         triage.pnr(),
@@ -156,14 +175,10 @@ public class DisruptionTriageCoordinator {
                         preference,
                         hotelRequired,
                         specialAssistance,
+                        enrichedPayload,
                         timestamp);
 
         TicketSubmissionReceipt submissionReceipt = disruptionTicketPort.finalizeTicket(ticket);
-        String targetSkillGroup =
-                (departmentOverride != null && !departmentOverride.isBlank())
-                        ? departmentOverride.trim()
-                        : skillGroupRoutingPolicy.resolveSkillGroup(
-                                loyaltyTier, specialAssistance, disruptionReason);
 
         OperatorHandoffReceipt handoffReceipt =
                 operatorRoutingPort.transferToHumanOperator(

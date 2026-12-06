@@ -2,11 +2,16 @@ package com.voicepulse.gateway.infrastructure.config;
 
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
+import com.voicepulse.gateway.domain.ports.outbound.BotAudioDeliveryPort;
+import com.voicepulse.gateway.domain.ports.outbound.CallControlPublisherPort;
+import com.voicepulse.gateway.domain.ports.outbound.CallerTelemetryDeliveryPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionBackpressurePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
 import com.voicepulse.gateway.domain.service.BackpressureControlService;
+import com.voicepulse.gateway.domain.service.BotAudioDeliveryService;
 import com.voicepulse.gateway.domain.service.CallSessionService;
+import com.voicepulse.gateway.domain.service.CallerTelemetryDeliveryService;
 import com.voicepulse.gateway.domain.service.OperatorAudioBridgeService;
 import com.voicepulse.gateway.infrastructure.echo.EchoLatencyTracker;
 import com.voicepulse.gateway.infrastructure.echo.LoopbackAudioEchoAdapter;
@@ -117,12 +122,14 @@ public class GatewayDomainConfiguration {
             SessionRegistryPort sessionRegistryPort,
             AudioFramePublisherPort audioFramePublisherPort,
             AudioPlaybackControlPort audioPlaybackControlPort,
-            OperatorAudioBridgePort operatorAudioBridgePort) {
+            OperatorAudioBridgePort operatorAudioBridgePort,
+            CallControlPublisherPort callControlPublisherPort) {
         return new CallSessionService(
                 sessionRegistryPort,
                 audioFramePublisherPort,
                 audioPlaybackControlPort,
-                operatorAudioBridgePort);
+                operatorAudioBridgePort,
+                callControlPublisherPort);
     }
 
     @Bean
@@ -142,5 +149,22 @@ public class GatewayDomainConfiguration {
             SessionRegistryPort sessionRegistryPort,
             SessionBackpressurePort sessionBackpressurePort) {
         return new BackpressureControlService(sessionRegistryPort, sessionBackpressurePort);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(BotAudioDeliveryPort.class)
+    public BotAudioDeliveryService botAudioDeliveryService(
+            SessionRegistryPort sessionRegistryPort, BotAudioDeliveryPort botAudioDeliveryPort) {
+        return new BotAudioDeliveryService(sessionRegistryPort, botAudioDeliveryPort);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(CallerTelemetryDeliveryPort.class)
+    public CallerTelemetryDeliveryService callerTelemetryDeliveryService(
+            SessionRegistryPort sessionRegistryPort,
+            CallerTelemetryDeliveryPort callerTelemetryDeliveryPort) {
+        return new CallerTelemetryDeliveryService(sessionRegistryPort, callerTelemetryDeliveryPort);
     }
 }

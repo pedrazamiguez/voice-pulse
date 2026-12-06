@@ -18,7 +18,7 @@ This document outlines the master multi-epic roadmap for the **VoicePulse** real
 | **Epic 5** | **Runtime MCP Tool Servers & AI Triage Synthesis** | `conversation-engine`, `shared-kernel`, `scripts/mcp` | **Completed** | [Issue #128](https://github.com/pedrazamiguez/voice-pulse/issues/128) • [Plan](docs/plans/epic-5-mcp-plan.md) |
 | **Epic 6** | **Operator Handoff, Redis Presence & Web Console** | `routing-handoff-service`, `edge-gateway-service`, `shared-kernel` | **Completed** | [Issue #140](https://github.com/pedrazamiguez/voice-pulse/issues/140) • [Plan](docs/plans/epic-6-routing-console-plan.md) |
 | **Epic 7** | **10,000 Concurrent Calls Load Testing & Hardening** | Platform-wide, Gatling, OTel | **Completed** | [Issue #159](https://github.com/pedrazamiguez/voice-pulse/issues/159) • [Plan](docs/plans/epic-7-load-observability-plan.md) |
-| **Epic 8** | **Live Voice Pipeline (STT/TTS), Bot Audio Return & E2E Demo Stack** | `shared-kernel`, `edge-gateway-service`, `conversation-engine`, `scripts/mcp` | **Next** | [Issue #170](https://github.com/pedrazamiguez/voice-pulse/issues/170) • [Plan](docs/plans/epic-8-live-voice-pipeline-plan.md) |
+| **Epic 8** | **Live Voice Pipeline (STT/TTS), Bot Audio Return & E2E Demo Stack** | `shared-kernel`, `edge-gateway-service`, `conversation-engine`, `scripts/mcp` | **Completed** | [Issue #170](https://github.com/pedrazamiguez/voice-pulse/issues/170) • [Plan](docs/plans/epic-8-live-voice-pipeline-plan.md) |
 
 ---
 
@@ -32,7 +32,7 @@ flowchart LR
     E4 --> E5["Epic 5<br/>MCP Tools & AI Triage<br/>(Completed)"]
     E5 --> E6["Epic 6<br/>Routing & Operator Console<br/>(Completed)"]
     E6 --> E7["Epic 7<br/>10k Calls Load Test<br/>(Completed)"]
-    E7 --> E8["Epic 8<br/>Live Voice STT/TTS & Demo<br/>(Next)"]
+    E7 --> E8["Epic 8<br/>Live Voice STT/TTS & Demo<br/>(Completed)"]
 ```
 
 ---
@@ -177,7 +177,7 @@ flowchart LR
 ### Epic 8: Live Voice Pipeline (STT/TTS), Bot Audio Return & End-to-End Demo Stack
 * **Tracking Issue:** [#170](https://github.com/pedrazamiguez/voice-pulse/issues/170)
 * **Master Plan:** [`docs/plans/epic-8-live-voice-pipeline-plan.md`](docs/plans/epic-8-live-voice-pipeline-plan.md)
-* **Status:** **Next**
+* **Status:** **Completed**
 * **Governing Blueprint:** RFC-0001 (§4.3 & §4.4) & RFC-0003 (§3 & §4)
 * **Objective:** Wire real-time Speech-to-Text (`SpeechToTextPort`), interruptible Text-to-Speech (`TextToSpeechPort`), outbound bot PCM streaming (`telephony.calls.outbound`), live spoken transcript handoff, and a turnkey local demo stack (`make demo`) so a real browser caller can speak end-to-end from AI greeting through operator voice bridge handoff.
 * **Key Deliverables:**

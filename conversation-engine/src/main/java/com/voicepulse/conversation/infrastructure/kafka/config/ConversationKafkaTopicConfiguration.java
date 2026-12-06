@@ -34,6 +34,11 @@ public class ConversationKafkaTopicConfiguration {
     }
 
     @Bean
+    public NewTopic telephonyCallsOutboundTopic() {
+        return buildTopic(topicProperties.outbound());
+    }
+
+    @Bean
     public NewTopic telephonyTicketsIntentTopic() {
         return buildTopic(topicProperties.ticketsIntent());
     }

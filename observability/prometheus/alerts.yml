@@ -12,6 +12,18 @@ groups:
         expr: histogram_quantile(0.95, sum by (le) (rate(voicepulse_bargein_purge_seconds_bucket[1m])))
       - record: voicepulse:audio_frames_dropped:rate1m
         expr: sum(rate(voicepulse_audio_frames_dropped_total[1m]))
+      - record: voicepulse:audio_publish_seconds:p50
+        expr: histogram_quantile(0.50, sum by (le) (rate(voicepulse_audio_publish_seconds_bucket{outcome="success"}[1m])))
+      - record: voicepulse:audio_publish_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(voicepulse_audio_publish_seconds_bucket{outcome="success"}[1m])))
+      - record: voicepulse:audio_publish_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le) (rate(voicepulse_audio_publish_seconds_bucket{outcome="success"}[1m])))
+      - record: voicepulse:audio_e2e_ingestion_seconds:p50
+        expr: histogram_quantile(0.50, sum by (le, stage) (rate(voicepulse_audio_e2e_ingestion_seconds_bucket[1m])))
+      - record: voicepulse:audio_e2e_ingestion_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le, stage) (rate(voicepulse_audio_e2e_ingestion_seconds_bucket[1m])))
+      - record: voicepulse:audio_e2e_ingestion_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le, stage) (rate(voicepulse_audio_e2e_ingestion_seconds_bucket[1m])))
 
   - name: voicepulse_slo_alerts
     interval: 5s
