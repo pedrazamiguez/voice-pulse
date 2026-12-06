@@ -2,7 +2,7 @@ package com.voicepulse.conversation.infrastructure.ai;
 
 import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelayPort;
 import com.voicepulse.conversation.infrastructure.ai.config.MockAiLatencyProperties;
-import java.util.concurrent.ThreadLocalRandom;
+import java.security.SecureRandom;
 import java.util.concurrent.TimeUnit;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +24,8 @@ import reactor.core.scheduler.NonBlocking;
         matchIfMissing = true)
 public class ConfigurableSyntheticInferenceDelayAdapter implements SyntheticInferenceDelayPort {
 
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private final @NonNull MockAiLatencyProperties properties;
 
     @Override
@@ -41,9 +43,7 @@ public class ConfigurableSyntheticInferenceDelayAdapter implements SyntheticInfe
 
         long minNanos = properties.minLatency().toNanos();
         long delayNanos =
-                (minNanos == maxNanos)
-                        ? minNanos
-                        : ThreadLocalRandom.current().nextLong(minNanos, maxNanos + 1L);
+                (minNanos == maxNanos) ? minNanos : RANDOM.nextLong(minNanos, maxNanos + 1L);
         if (delayNanos <= 0L) {
             return;
         }
