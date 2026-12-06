@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - perf(load-test): harden end-to-end latency visibility, soak stability, and multi-node benchmarking ([#195](https://github.com/pedrazamiguez/voice-pulse/issues/195))
+- Epic 8: Live Voice Pipeline (STT/TTS), Bot Audio Return & End-to-End Demo Stack ([#170](https://github.com/pedrazamiguez/voice-pulse/issues/170))
 
 ## [0.9.0] - 2026-12-01
 ### Added
