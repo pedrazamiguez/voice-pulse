@@ -97,6 +97,7 @@ verify_topic_partitions() {
 
 verify_topic_partitions "telephony.calls.raw" 12
 verify_topic_partitions "telephony.calls.control" 12
+verify_topic_partitions "telephony.calls.outbound" 12
 verify_topic_partitions "telephony.tickets.intent" 6
 verify_topic_partitions "telephony.calls.dlq" 3
 

@@ -305,6 +305,47 @@ class AudioWebSocketHandlerTest {
     }
 
     @Test
+    @DisplayName(
+            "WebSocket sink is registered in ConcurrentSessionRegistry BEFORE startSession emits"
+                    + " CallStarted")
+    void webSocketSession_registeredBeforeStartSession() {
+        CallSessionId sessionId = CallSessionId.generate();
+        CallSession mockSession = CallSession.start(sessionId, Instant.now());
+        when(manageCallSessionUseCase.getSession(sessionId)).thenReturn(Optional.empty());
+        when(manageCallSessionUseCase.startSession(sessionId))
+                .thenAnswer(
+                        invocation -> {
+                            assertThat(sessionRegistry.hasWebSocketSession(sessionId)).isTrue();
+                            return mockSession;
+                        });
+
+        WebSocketSession session =
+                createMockSession("/ws/calls/" + sessionId + "/audio", Flux.empty());
+
+        handler.handle(session).block();
+
+        verify(manageCallSessionUseCase).startSession(sessionId);
+        assertThat(sessionRegistry.hasWebSocketSession(sessionId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Failed startSession unregisters WebSocket sink and closes with 1011")
+    void failedStartSession_unregistersSinkAndClosesWithServerError() {
+        CallSessionId sessionId = CallSessionId.generate();
+        when(manageCallSessionUseCase.getSession(sessionId)).thenReturn(Optional.empty());
+        when(manageCallSessionUseCase.startSession(sessionId))
+                .thenThrow(new RuntimeException("Control plane unavailable"));
+
+        WebSocketSession session =
+                createMockSession("/ws/calls/" + sessionId + "/audio", Flux.empty());
+
+        handler.handle(session).block();
+
+        assertThat(sessionRegistry.hasWebSocketSession(sessionId)).isFalse();
+        verify(session).close(CloseStatus.SERVER_ERROR);
+    }
+
+    @Test
     @DisplayName("Null constructor arguments throw NullPointerException")
     void nullConstructorArguments_throwNullPointerException() {
         assertThatThrownBy(

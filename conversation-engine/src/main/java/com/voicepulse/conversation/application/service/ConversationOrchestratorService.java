@@ -105,6 +105,30 @@ public class ConversationOrchestratorService
     }
 
     @Override
+    public void terminateConversation(CallId callId, String reason, Instant terminatedAt) {
+        Objects.requireNonNull(callId, "callId cannot be null");
+        Objects.requireNonNull(reason, "reason cannot be null");
+        Objects.requireNonNull(terminatedAt, "terminatedAt cannot be null");
+
+        Optional<ConversationSession> existing = sessionRegistry.find(callId);
+        if (existing.isEmpty()) {
+            log.debug(
+                    "Ignoring terminateConversation for unknown or already evicted callId={}",
+                    callId);
+            return;
+        }
+
+        ConversationSession session = existing.get();
+        session.terminate(reason, terminatedAt);
+        drainAndPublishEvents(session);
+        sessionRegistry.remove(callId);
+        log.info(
+                "Terminated and evicted conversation session: callId={}, reason={}",
+                callId,
+                reason);
+    }
+
+    @Override
     public Optional<ConversationSession> findSession(CallId callId) {
         Objects.requireNonNull(callId, "callId cannot be null");
         return sessionRegistry.find(callId);

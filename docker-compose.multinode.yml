@@ -117,6 +117,7 @@ services:
         done
         kafka-topics --bootstrap-server "$$BOOTSTRAP" --create --if-not-exists --topic telephony.calls.raw --partitions 24 --replication-factor 3
         kafka-topics --bootstrap-server "$$BOOTSTRAP" --create --if-not-exists --topic telephony.calls.control --partitions 24 --replication-factor 3
+        kafka-topics --bootstrap-server "$$BOOTSTRAP" --create --if-not-exists --topic telephony.calls.outbound --partitions 24 --replication-factor 3
         kafka-topics --bootstrap-server "$$BOOTSTRAP" --create --if-not-exists --topic telephony.tickets.intent --partitions 12 --replication-factor 3
         kafka-topics --bootstrap-server "$$BOOTSTRAP" --create --if-not-exists --topic telephony.calls.dlq --partitions 6 --replication-factor 3
         kafka-topics --bootstrap-server "$$BOOTSTRAP" --describe --topic telephony.calls.raw

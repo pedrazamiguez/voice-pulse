@@ -3,15 +3,21 @@ package com.voicepulse.gateway.domain.service;
 import com.voicepulse.gateway.domain.exception.CallSessionNotFoundException;
 import com.voicepulse.gateway.domain.model.AudioFrameValidator;
 import com.voicepulse.gateway.domain.model.CallSession;
+import com.voicepulse.gateway.domain.model.CallSessionState;
 import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.inbound.IngestAudioChunkUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
+import com.voicepulse.gateway.domain.ports.outbound.CallControlPublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
+import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.model.AudioChunk;
+import com.voicepulse.shared.model.AudioFormat;
+import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.CallSessionId;
 import java.time.Instant;
 import java.util.Objects;
@@ -21,7 +27,8 @@ import java.util.Optional;
  * Pure domain orchestration service implementing inbound telephony use cases.
  *
  * <p>Coordinates the {@link CallSession} aggregate, validates audio chunks, updates registry state,
- * and dispatches outbound audio frames with zero framework contamination.
+ * publishes call lifecycle signaling, and dispatches outbound audio frames with zero framework
+ * contamination.
  */
 public class CallSessionService
         implements IngestAudioChunkUseCase, ManageCallSessionUseCase, InterruptPlaybackUseCase {
@@ -32,12 +39,14 @@ public class CallSessionService
     private final AudioFramePublisherPort audioFramePublisher;
     private final AudioPlaybackControlPort audioPlaybackControlPort;
     private final OperatorAudioBridgePort operatorAudioBridgePort;
+    private final CallControlPublisherPort callControlPublisherPort;
 
     public CallSessionService(
             SessionRegistryPort sessionRegistry,
             AudioFramePublisherPort audioFramePublisher,
             AudioPlaybackControlPort audioPlaybackControlPort,
-            OperatorAudioBridgePort operatorAudioBridgePort) {
+            OperatorAudioBridgePort operatorAudioBridgePort,
+            CallControlPublisherPort callControlPublisherPort) {
         this.sessionRegistry =
                 Objects.requireNonNull(sessionRegistry, "sessionRegistry cannot be null");
         this.audioFramePublisher =
@@ -48,13 +57,20 @@ public class CallSessionService
         this.operatorAudioBridgePort =
                 Objects.requireNonNull(
                         operatorAudioBridgePort, "operatorAudioBridgePort cannot be null");
+        this.callControlPublisherPort =
+                Objects.requireNonNull(
+                        callControlPublisherPort, "callControlPublisherPort cannot be null");
     }
 
     @Override
     public CallSession startSession(CallSessionId sessionId) {
         Objects.requireNonNull(sessionId, SESSION_ID_NULL_MSG);
-        CallSession session = CallSession.start(sessionId, Instant.now());
+        Instant now = Instant.now();
+        CallSession session = CallSession.start(sessionId, now);
         sessionRegistry.save(session);
+        callControlPublisherPort.publishCallStarted(
+                new CallStarted(
+                        CallId.fromSessionId(sessionId), 0L, now, AudioFormat.PCM_16KHZ_MONO));
         return session;
     }
 
@@ -88,9 +104,18 @@ public class CallSessionService
                         .findById(sessionId)
                         .orElseThrow(() -> new CallSessionNotFoundException(sessionId));
 
-        session.terminate(reason, Instant.now());
+        boolean alreadyTerminated = session.state() instanceof CallSessionState.Disconnected;
+        Instant now = Instant.now();
+        session.terminate(reason, now);
         sessionRegistry.save(session);
         operatorAudioBridgePort.closeBridge(sessionId);
+
+        if (!alreadyTerminated) {
+            long controlSeq = Math.max(1L, session.lastSequenceNumber() + 1L);
+            callControlPublisherPort.publishCallTerminated(
+                    new CallTerminated(
+                            CallId.fromSessionId(sessionId), controlSeq, now, reason.name()));
+        }
     }
 
     @Override

@@ -52,6 +52,7 @@ class KafkaAudioFrameDispatcherTest {
                 new GatewayKafkaProperties(
                         TOPIC,
                         "telephony.calls.control",
+                        "telephony.calls.outbound",
                         "edge-gateway-control-workers",
                         TIMEOUT,
                         33554432L,

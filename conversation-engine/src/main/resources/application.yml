@@ -23,6 +23,12 @@ voicepulse:
         partitions: 12
         replication-factor: 1
         retention: 1h
+      outbound:
+        name: telephony.calls.outbound
+        partitions: 12
+        replication-factor: 1
+        retention: 1h
+        segment-bytes: 52428800
       tickets-intent:
         name: telephony.tickets.intent
         partitions: 6
@@ -43,6 +49,10 @@ voicepulse:
       consumer-max-poll-records: ${CONVERSATION_KAFKA_MAX_POLL_RECORDS:250}
       consumer-fetch-min-bytes: ${CONVERSATION_KAFKA_FETCH_MIN_BYTES:1024}
       consumer-fetch-max-wait: ${CONVERSATION_KAFKA_FETCH_MAX_WAIT:25ms}
+      control-consumer:
+        consumer-group: ${CONVERSATION_KAFKA_CONTROL_CONSUMER_GROUP:conversation-engine-control-workers}
+        concurrency: ${CONVERSATION_KAFKA_CONTROL_CONCURRENCY:6}
+        auto-offset-reset: ${CONVERSATION_KAFKA_CONTROL_AUTO_OFFSET_RESET:earliest}
       producer:
         batch-size: ${CONVERSATION_KAFKA_PRODUCER_BATCH_SIZE:32768}
         linger: ${CONVERSATION_KAFKA_PRODUCER_LINGER:5ms}

@@ -2,6 +2,7 @@ package com.voicepulse.gateway.infrastructure.config;
 
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
+import com.voicepulse.gateway.domain.ports.outbound.CallControlPublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionBackpressurePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
@@ -117,12 +118,14 @@ public class GatewayDomainConfiguration {
             SessionRegistryPort sessionRegistryPort,
             AudioFramePublisherPort audioFramePublisherPort,
             AudioPlaybackControlPort audioPlaybackControlPort,
-            OperatorAudioBridgePort operatorAudioBridgePort) {
+            OperatorAudioBridgePort operatorAudioBridgePort,
+            CallControlPublisherPort callControlPublisherPort) {
         return new CallSessionService(
                 sessionRegistryPort,
                 audioFramePublisherPort,
                 audioPlaybackControlPort,
-                operatorAudioBridgePort);
+                operatorAudioBridgePort,
+                callControlPublisherPort);
     }
 
     @Bean

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.instancio.Select.field;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -15,10 +16,14 @@ import com.voicepulse.gateway.domain.model.CallSessionState;
 import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
+import com.voicepulse.gateway.domain.ports.outbound.CallControlPublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
+import com.voicepulse.shared.event.CallStarted;
+import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
+import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.CallSessionId;
 import java.time.Instant;
 import java.util.Optional;
@@ -44,14 +49,20 @@ class CallSessionServiceTest {
 
     @Mock private OperatorAudioBridgePort operatorAudioBridgePort;
 
+    @Mock private CallControlPublisherPort callControlPublisherPort;
+
     @InjectMocks private CallSessionService service;
 
     @Captor private ArgumentCaptor<AudioChunk> chunkCaptor;
 
     @Captor private ArgumentCaptor<CallSession> sessionCaptor;
 
+    @Captor private ArgumentCaptor<CallStarted> callStartedCaptor;
+
+    @Captor private ArgumentCaptor<CallTerminated> callTerminatedCaptor;
+
     @Test
-    @DisplayName("startSession creates, registers, and returns active CallSession")
+    @DisplayName("startSession creates, registers, publishes CallStarted, and returns CallSession")
     void startSessionRegisters() {
         CallSessionId sessionId = CallSessionId.generate();
 
@@ -61,6 +72,11 @@ class CallSessionServiceTest {
         assertThat(session.id()).isEqualTo(sessionId);
         verify(registry).save(sessionCaptor.capture());
         assertThat(sessionCaptor.getValue().id()).isEqualTo(sessionId);
+        verify(callControlPublisherPort).publishCallStarted(callStartedCaptor.capture());
+        CallStarted started = callStartedCaptor.getValue();
+        assertThat(started.callId()).isEqualTo(CallId.fromSessionId(sessionId));
+        assertThat(started.sequenceNumber()).isZero();
+        assertThat(started.format()).isEqualTo(AudioFormat.PCM_16KHZ_MONO);
     }
 
     @Test
@@ -109,16 +125,24 @@ class CallSessionServiceTest {
     }
 
     @Test
-    @DisplayName("terminateSession transitions session to Disconnected and updates registry")
+    @DisplayName(
+            "terminateSession transitions session to Disconnected, updates registry, and publishes"
+                    + " CallTerminated once")
     void terminateSessionTransitionsAndUpdates() {
         CallSessionId sessionId = CallSessionId.generate();
         CallSession session = CallSession.start(sessionId, Instant.now());
         when(registry.findById(sessionId)).thenReturn(Optional.of(session));
 
         service.terminateSession(sessionId, DisconnectReason.CLIENT_HANGUP);
+        service.terminateSession(sessionId, DisconnectReason.CLIENT_HANGUP);
 
-        verify(registry).save(session);
+        verify(registry, times(2)).save(session);
         assertThat(session.state()).isInstanceOf(CallSessionState.Disconnected.class);
+        verify(callControlPublisherPort).publishCallTerminated(callTerminatedCaptor.capture());
+        CallTerminated terminated = callTerminatedCaptor.getValue();
+        assertThat(terminated.callId()).isEqualTo(CallId.fromSessionId(sessionId));
+        assertThat(terminated.sequenceNumber()).isEqualTo(1L);
+        assertThat(terminated.reason()).isEqualTo(DisconnectReason.CLIENT_HANGUP.name());
     }
 
     @Test

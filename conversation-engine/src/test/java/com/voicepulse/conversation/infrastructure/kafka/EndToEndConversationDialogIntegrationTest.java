@@ -113,6 +113,7 @@ import org.testcontainers.utility.DockerImageName;
             "voicepulse.gateway.audio-publisher=kafka",
             "voicepulse.gateway.kafka.topic=telephony.calls.raw",
             "voicepulse.gateway.kafka.control-topic=telephony.calls.control",
+            "voicepulse.gateway.kafka.outbound-topic=telephony.calls.outbound",
             "voicepulse.gateway.kafka.consumer-group=edge-gateway-control-workers",
             "voicepulse.gateway.kafka.send-timeout=5s",
             "voicepulse.gateway.kafka.buffer-memory=33554432",
@@ -133,6 +134,7 @@ import org.testcontainers.utility.DockerImageName;
             "voicepulse.kafka.topics.dlq.partitions=3",
             "voicepulse.conversation.kafka.consumer-group=e2e-conversation-dialog-group",
             "voicepulse.conversation.kafka.concurrency=3",
+            "voicepulse.conversation.kafka.control-consumer.concurrency=1",
             "voicepulse.conversation.kafka.auto-offset-reset=earliest",
             "voicepulse.conversation.kafka.worker-pool-size=8"
         })
