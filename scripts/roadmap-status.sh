@@ -101,16 +101,18 @@ printf "    Operator Web Console (${CYAN}http://localhost:8082/console/index.htm
 printf "  ${GREEN}✓${NC} ${BOLD}Observability, 10k-Call Load Testing & Hardening:${NC} Actuator ${CYAN}/actuator/prometheus${NC} & Decorator metering,\n"
 printf "    OpenTelemetry W3C ${CYAN}traceparent${NC} propagation, full-stack Compose (Prometheus, Grafana, OTel Collector),\n"
 printf "    Gatling WebSocket load suite, Netty/Kafka/Virtual-Thread hardening, and ${CYAN}make load-smoke${NC} gate.\n"
+printf "  ${GREEN}✓${NC} ${BOLD}Live Voice Pipeline (STT/TTS), Bot Audio Return & Demo Stack:${NC} Virtual-Thread ${CYAN}SpeechToTextPort${NC},\n"
+printf "    interruptible ${CYAN}TextToSpeechPort${NC}, ${CYAN}telephony.calls.outbound${NC} 20 ms PCM return with barge-in/bridge\n"
+printf "    preemption, Softphone live captions, and turnkey ${CYAN}make demo${NC} stack.\n"
 printf "  ${GREEN}✓${NC} ${BOLD}Zero Memory Leaks:${NC} Explicit ${CYAN}ByteBuf${NC} reference counting release verified with Netty PARANOID leak detection.\n\n"
 
 # 4. Limitations & Testing Context
 printf "${BOLD}⚠️ Platform Limitations & Testing Context${NC}\n"
-printf "  ${YELLOW}•${NC} Live STT/TTS audio adapters, outbound bot TTS return audio, and turnkey demo orchestration\n"
-printf "    are next in Epic 8 (#170) (currently PCM frames trigger VAD/barge-in while dialog\n"
-printf "    turns progress via ${CYAN}ProgressConversationUseCase${NC}).\n"
+printf "  ${YELLOW}•${NC} All 8 roadmap epics are completed; run ${CYAN}make demo${NC} (${CYAN}DEMO_MODE=local|hybrid|mock|cloud${NC}) to exercise\n"
+printf "    the full live voice loop from Softphone (${CYAN}:8080${NC}) to Operator Console (${CYAN}:8082${NC}).\n"
 printf "  ${YELLOW}•${NC} ${BOLD}Why Epics 3–5 are verified headlessly:${NC} Distributed Kafka streaming, VAD state machines, and MCP\n"
 printf "    tool orchestration run as asynchronous backend services verified via Testcontainers and WireMock,\n"
-printf "    while Epics 2 and 6 provide live browser UIs (Softphone on :8080 and Operator Console on :8082).\n\n"
+printf "    while Epics 2, 6, and 8 connect those backends to live browser UIs (Softphone on :8080 and Operator Console on :8082).\n\n"
 
 # 5. Playbook Verification Commands
 printf "${BOLD}🧪 Quick Verification Playbook${NC}\n"
@@ -129,5 +131,9 @@ printf "  ${DIM}• Run Epic 4 End-to-End Conversational Dialog & Barge-In Integ
 printf "    ${CYAN}./mvnw test -pl conversation-engine -Dtest=EndToEndConversationDialogIntegrationTest -Dio.netty.leakDetection.level=PARANOID${NC}\n"
 printf "  ${DIM}• Run Epic 7 Load Smoke & Prometheus Verification Gate:${NC}\n"
 printf "    ${CYAN}make load-smoke${NC}\n"
+printf "  ${DIM}• Launch & Verify Epic 8 Turnkey Live Voice Demo Stack:${NC}\n"
+printf "    ${CYAN}make demo && make verify-demo${NC}\n"
+printf "  ${DIM}• Run Epic 8 Live Voice Pipeline End-to-End Integration Test:${NC}\n"
+printf "    ${CYAN}./mvnw test -pl routing-handoff-service -Dtest=EndToEndLiveVoicePipelineIntegrationTest -Dio.netty.leakDetection.level=PARANOID${NC}\n"
 printf "  ${DIM}• Refresh Local AI Knowledge Graphs & RAG:${NC}\n"
 printf "    ${CYAN}make knowledge-update${NC}\n\n"
