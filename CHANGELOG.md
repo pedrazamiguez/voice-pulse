@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- perf(load-test): harden end-to-end latency visibility, soak stability, and multi-node benchmarking ([#195](https://github.com/pedrazamiguez/voice-pulse/issues/195))
+
 ## [0.9.0] - 2026-12-01
 ### Added
 - feat(observability): add Actuator Prometheus baseline, Decorator metering, and SLI instrumentation ([#161](https://github.com/pedrazamiguez/voice-pulse/issues/161))
