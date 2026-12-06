@@ -1,5 +1,6 @@
 package com.voicepulse.gateway.domain.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -8,16 +9,21 @@ import com.voicepulse.gateway.domain.model.CallSession;
 import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
+import com.voicepulse.gateway.domain.ports.outbound.CallControlPublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
+import com.voicepulse.shared.event.CallTerminated;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
+import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.CallSessionId;
 import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -34,7 +40,11 @@ class CallSessionServiceBridgeTest {
 
     @Mock private OperatorAudioBridgePort operatorAudioBridgePort;
 
+    @Mock private CallControlPublisherPort callControlPublisherPort;
+
     @InjectMocks private CallSessionService service;
+
+    @Captor private ArgumentCaptor<CallTerminated> callTerminatedCaptor;
 
     @Test
     @DisplayName(
@@ -69,5 +79,8 @@ class CallSessionServiceBridgeTest {
 
         verify(sessionRegistry).save(session);
         verify(operatorAudioBridgePort).closeBridge(sessionId);
+        verify(callControlPublisherPort).publishCallTerminated(callTerminatedCaptor.capture());
+        assertThat(callTerminatedCaptor.getValue().callId())
+                .isEqualTo(CallId.fromSessionId(sessionId));
     }
 }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -266,6 +267,36 @@ class ConversationOrchestratorServiceTest {
     }
 
     @Test
+    @DisplayName(
+            "terminateConversation terminates session, publishes Terminated transition, and"
+                    + " evicts session and evaluator")
+    void terminateConversation_terminatesPublishesAndEvicts() {
+        service.startConversation(callId, now);
+        sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId);
+        assertThat(sessionRegistry.activeSessionCount()).isEqualTo(1);
+
+        Instant terminatedAt = now.plusSeconds(10);
+        service.terminateConversation(callId, "CLIENT_HANGUP", terminatedAt);
+
+        assertThat(service.findSession(callId)).isEmpty();
+        assertThat(sessionRegistry.activeSessionCount()).isZero();
+        verify(statePublisher, times(2)).publishStateTransition(transitionCaptor.capture());
+        CallStateTransitioned lastTransition = transitionCaptor.getValue();
+        assertThat(lastTransition.newState()).isInstanceOf(CallSessionState.Terminated.class);
+        CallSessionState.Terminated terminated =
+                (CallSessionState.Terminated) lastTransition.newState();
+        assertThat(terminated.reason()).isEqualTo("CLIENT_HANGUP");
+    }
+
+    @Test
+    @DisplayName("terminateConversation safely ignores unknown callId")
+    void terminateConversation_unknownCallId_isNoOp() {
+        service.terminateConversation(callId, "CLIENT_HANGUP", now);
+
+        verify(statePublisher, never()).publishStateTransition(any());
+    }
+
+    @Test
     @DisplayName("Throws NullPointerException on null parameters")
     void methods_throwOnNullParameters() {
         assertThatThrownBy(() -> service.startConversation(null, now))
@@ -295,5 +326,17 @@ class ConversationOrchestratorServiceTest {
         assertThatThrownBy(() -> service.processAudioChunk(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("chunk");
+
+        assertThatThrownBy(() -> service.terminateConversation(null, "CLIENT_HANGUP", now))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("callId");
+
+        assertThatThrownBy(() -> service.terminateConversation(callId, null, now))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("reason");
+
+        assertThatThrownBy(() -> service.terminateConversation(callId, "CLIENT_HANGUP", null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("terminatedAt");
     }
 }

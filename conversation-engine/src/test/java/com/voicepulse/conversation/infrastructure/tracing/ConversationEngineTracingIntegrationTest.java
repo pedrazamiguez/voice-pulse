@@ -45,6 +45,8 @@ import org.springframework.test.annotation.DirtiesContext;
         properties = {
             "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
             "voicepulse.conversation.kafka.enabled=true",
+            "voicepulse.conversation.kafka.concurrency=1",
+            "voicepulse.conversation.kafka.control-consumer.concurrency=1",
             "voicepulse.conversation.kafka.consumer-group=conversation-tracing-it-group",
             "voicepulse.conversation.ai.mode=mock",
             "management.tracing.sampling.probability=1.0",

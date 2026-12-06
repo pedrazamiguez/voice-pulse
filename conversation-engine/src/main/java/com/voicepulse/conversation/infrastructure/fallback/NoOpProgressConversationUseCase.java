@@ -37,6 +37,15 @@ public class NoOpProgressConversationUseCase implements ProgressConversationUseC
     }
 
     @Override
+    public void terminateConversation(CallId callId, String reason, Instant terminatedAt) {
+        log.debug(
+                "No-op terminateConversation: callId={}, reason={}, terminatedAt={}",
+                callId,
+                reason,
+                terminatedAt);
+    }
+
+    @Override
     public Optional<ConversationSession> findSession(CallId callId) {
         log.debug("No-op findSession: callId={}", callId);
         return Optional.empty();

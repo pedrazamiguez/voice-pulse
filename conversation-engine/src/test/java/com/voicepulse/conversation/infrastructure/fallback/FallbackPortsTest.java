@@ -14,7 +14,9 @@ import com.voicepulse.conversation.domain.model.TicketSubmissionReceipt;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.shared.event.BargeInInterrupt;
+import com.voicepulse.shared.event.OutboundAudioChunkEnvelope;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
+import com.voicepulse.shared.model.AudioFormat;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.FlightNumber;
 import com.voicepulse.shared.model.Pnr;
@@ -44,6 +46,9 @@ class FallbackPortsTest {
 
         Optional<ConversationSession> sessionOpt = useCase.findSession(callId);
         assertThat(sessionOpt).isEmpty();
+
+        assertThatCode(() -> useCase.terminateConversation(callId, "CLIENT_HANGUP", now))
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -164,5 +169,34 @@ class FallbackPortsTest {
         assertThat(result.responseText()).isNotBlank();
         assertThat(result.targetState()).isEqualTo(session.state());
         assertThat(result.disruptionTicket()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("NoOpSpeechToTextPort returns empty Optional safely")
+    void speechToTextPortFallback() {
+        NoOpSpeechToTextPort port = new NoOpSpeechToTextPort();
+        CallId callId = CallId.generate();
+
+        assertThat(port.transcribe(callId, new byte[640], AudioFormat.PCM_16KHZ_MONO)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("NoOpTextToSpeechPort returns empty byte array safely")
+    void textToSpeechPortFallback() {
+        NoOpTextToSpeechPort port = new NoOpTextToSpeechPort();
+        CallId callId = CallId.generate();
+
+        assertThat(port.synthesize(callId, "Hello", AudioFormat.PCM_16KHZ_MONO)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("NoOpOutboundAudioPublisherPort operates as a safe Null Object")
+    void outboundAudioPublisherPortFallback() {
+        NoOpOutboundAudioPublisherPort port = new NoOpOutboundAudioPublisherPort();
+        OutboundAudioChunkEnvelope envelope =
+                new OutboundAudioChunkEnvelope(
+                        CallId.generate(), 0L, 0L, Instant.now(), new byte[640], false);
+
+        assertThatCode(() -> port.publish(envelope)).doesNotThrowAnyException();
     }
 }

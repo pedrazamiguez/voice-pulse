@@ -37,6 +37,8 @@ class GatewayKafkaConfigurationTest {
                     GatewayKafkaProperties properties =
                             context.getBean(GatewayKafkaProperties.class);
                     assertThat(properties.topic()).isEqualTo("telephony.calls.raw");
+                    assertThat(properties.controlTopic()).isEqualTo("telephony.calls.control");
+                    assertThat(properties.outboundTopic()).isEqualTo("telephony.calls.outbound");
                     assertThat(properties.sendTimeout()).isEqualTo(Duration.ofSeconds(3));
                     assertThat(properties.bufferMemory()).isEqualTo(67108864L);
                     assertThat(properties.maxBlockTimeout()).isEqualTo(Duration.ofSeconds(3));

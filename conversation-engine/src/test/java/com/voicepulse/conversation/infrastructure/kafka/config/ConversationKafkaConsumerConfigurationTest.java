@@ -64,6 +64,7 @@ class ConversationKafkaConsumerConfigurationTest {
                     assertThat(context).hasSingleBean(KafkaTopicProperties.class);
                     assertThat(context).hasBean("telephonyCallsRawTopic");
                     assertThat(context).hasBean("telephonyCallsControlTopic");
+                    assertThat(context).hasBean("telephonyCallsOutboundTopic");
                     assertThat(context).hasBean("telephonyTicketsIntentTopic");
                     assertThat(context).hasBean("telephonyCallsDlqTopic");
 
@@ -77,6 +78,13 @@ class ConversationKafkaConsumerConfigurationTest {
                             context.getBean("telephonyCallsControlTopic", NewTopic.class);
                     assertThat(controlTopic.name()).isEqualTo("telephony.calls.control");
                     assertThat(controlTopic.numPartitions()).isEqualTo(12);
+
+                    NewTopic outboundTopic =
+                            context.getBean("telephonyCallsOutboundTopic", NewTopic.class);
+                    assertThat(outboundTopic.name()).isEqualTo("telephony.calls.outbound");
+                    assertThat(outboundTopic.numPartitions()).isEqualTo(12);
+                    assertThat(outboundTopic.configs())
+                            .containsEntry(TopicConfig.RETENTION_MS_CONFIG, "3600000");
 
                     NewTopic ticketsIntentTopic =
                             context.getBean("telephonyTicketsIntentTopic", NewTopic.class);
@@ -108,6 +116,7 @@ class ConversationKafkaConsumerConfigurationTest {
                             assertThat(context).doesNotHaveBean("pinnedAudioWorkerPool");
                             assertThat(context).doesNotHaveBean("telephonyCallsRawTopic");
                             assertThat(context).doesNotHaveBean("telephonyCallsControlTopic");
+                            assertThat(context).doesNotHaveBean("telephonyCallsOutboundTopic");
                             assertThat(context).doesNotHaveBean("telephonyTicketsIntentTopic");
                             assertThat(context).doesNotHaveBean("telephonyCallsDlqTopic");
                         });

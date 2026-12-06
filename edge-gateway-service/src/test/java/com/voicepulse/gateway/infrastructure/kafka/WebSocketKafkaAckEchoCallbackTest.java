@@ -107,6 +107,7 @@ class WebSocketKafkaAckEchoCallbackTest {
         return new GatewayKafkaProperties(
                 "telephony.calls.raw",
                 "telephony.calls.control",
+                "telephony.calls.outbound",
                 "edge-gateway-control-workers",
                 Duration.ofSeconds(3),
                 67108864L,

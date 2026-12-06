@@ -64,18 +64,19 @@ public class AudioWebSocketHandler implements WebSocketHandler {
     }
 
     private Mono<Void> handleSession(WebSocketSession session, CallSessionId sessionId) {
+        Flux<WebSocketMessage> outboundFlux = sessionRegistry.registerSession(sessionId, session);
         try {
             if (manageCallSessionUseCase.getSession(sessionId).isEmpty()) {
                 manageCallSessionUseCase.startSession(sessionId);
             }
         } catch (Exception ex) {
             log.error("Failed to initialize session for callId: {}", sessionId, ex);
+            sessionRegistry.unregisterSession(sessionId);
             return session.close(CloseStatus.SERVER_ERROR);
         }
 
         AtomicLong sequenceCounter = new AtomicLong(0L);
         WebSocketTraceSession traceSession = traceBridge.startSession(session, sessionId);
-        Flux<WebSocketMessage> outboundFlux = sessionRegistry.registerSession(sessionId, session);
 
         Mono<Void> inbound =
                 session.receive()
