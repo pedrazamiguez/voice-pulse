@@ -130,6 +130,7 @@ voice-pulse/
 │   └── rfcs/
 ├── scripts/                    # Automation scripts (pre-commit, RAG indexer, MCP servers)
 ├── docker-compose.infra.yml    # KRaft Kafka, Redis 7, and PostgreSQL 16
+├── docker-compose.demo.yml     # Turnkey local voice demo stack (MCP + STT/TTS/LLM + services)
 ├── Makefile                    # Developer ergonomics CLI
 ├── CHANGELOG.md                # Automated Keep a Changelog release history
 ├── AGENTS.md                   # Foundational AI agent directives
@@ -180,7 +181,14 @@ make docker-infra
 
 # 4. Run full project check
 make check
+
+# 5. Launch turnkey live voice demo stack (Softphone :8080 + Operator Console :8082)
+make demo                 # Full local AI (Speaches STT + Kokoro TTS + Ollama LLM + MCP)
+# make demo DEMO_MODE=hybrid  # CPU-friendly (live STT/TTS + deterministic Mock LLM + MCP)
+make verify-demo
 ```
+
+See [**docs/engineering/live-demo-guide.md**](docs/engineering/live-demo-guide.md) for the step-by-step live voice walkthrough (including sample PNR `A8F9X2` and barge-in script).
 
 ---
 

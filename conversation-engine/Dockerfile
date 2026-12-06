@@ -19,7 +19,7 @@ COPY conversation-engine/src conversation-engine/src
 
 RUN ./mvnw -B -pl conversation-engine -am install -DskipTests && \
     ./mvnw -B -pl conversation-engine package spring-boot:repackage -DskipTests && \
-    find conversation-engine/target -maxdepth 1 -name 'conversation-engine-*.jar' ! -name '*.original' -exec cp {} /workspace/app.jar \; && \
+    find conversation-engine/target -maxdepth 1 -name 'conversation-engine-*-exec.jar' -exec cp {} /workspace/app.jar \; && \
     java -Djarmode=layertools -jar /workspace/app.jar extract --destination /workspace/extracted
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
