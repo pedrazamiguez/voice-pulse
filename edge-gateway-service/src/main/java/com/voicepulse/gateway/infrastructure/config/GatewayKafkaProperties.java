@@ -16,7 +16,8 @@ public record GatewayKafkaProperties(
         Duration linger,
         String compressionType,
         String acks,
-        int controlConsumerConcurrency) {
+        int controlConsumerConcurrency,
+        boolean echoOnAck) {
 
     public GatewayKafkaProperties {
         if (topic == null || topic.isBlank()) {

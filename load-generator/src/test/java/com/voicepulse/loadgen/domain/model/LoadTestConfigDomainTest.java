@@ -198,11 +198,52 @@ class LoadTestConfigDomainTest {
         assertThatThrownBy(() -> new LoadProfilePreset.Custom("  "))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(new LoadProfilePreset.Custom("smoke").profileKey()).isEqualTo("smoke");
+        assertThat(new LoadProfilePreset.Soak().profileKey()).isEqualTo("soak");
         assertThat(new LoadProfilePreset.StormSurge().profileKey()).isEqualTo("storm_surge");
 
         LoadTestConfig config = validConfig(false);
         assertThatThrownBy(() -> config.callAudioPath(" "))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("Computes framesPerCall for 600s and 900s soak durations at 20ms cadence")
+    void computesFramesPerCallForSoakDurations() {
+        LoadTestConfig soak600 =
+                Instancio.of(LoadTestConfig.class)
+                        .set(field(LoadTestConfig::preset), new LoadProfilePreset.Soak())
+                        .set(field(LoadTestConfig::gatewayHost), "localhost")
+                        .set(field(LoadTestConfig::gatewayPort), 8080)
+                        .set(field(LoadTestConfig::concurrentCallers), 100)
+                        .set(field(LoadTestConfig::rampDuration), Duration.ofSeconds(30))
+                        .set(field(LoadTestConfig::callDuration), Duration.ofSeconds(600))
+                        .set(field(LoadTestConfig::frameIntervalMs), 20)
+                        .set(field(LoadTestConfig::echoTimeout), Duration.ofSeconds(2))
+                        .set(field(LoadTestConfig::audioSchedule), new AudioFrameSchedule(50, 30))
+                        .set(
+                                field(LoadTestConfig::sloBudget),
+                                new SloBudget(99.5, 50L, 150, 300, 1500))
+                        .create();
+
+        assertThat(soak600.framesPerCall()).isEqualTo(30_000);
+
+        LoadTestConfig soak900 =
+                Instancio.of(LoadTestConfig.class)
+                        .set(field(LoadTestConfig::preset), new LoadProfilePreset.Soak())
+                        .set(field(LoadTestConfig::gatewayHost), "localhost")
+                        .set(field(LoadTestConfig::gatewayPort), 8080)
+                        .set(field(LoadTestConfig::concurrentCallers), 100)
+                        .set(field(LoadTestConfig::rampDuration), Duration.ofSeconds(30))
+                        .set(field(LoadTestConfig::callDuration), Duration.ofSeconds(900))
+                        .set(field(LoadTestConfig::frameIntervalMs), 20)
+                        .set(field(LoadTestConfig::echoTimeout), Duration.ofSeconds(2))
+                        .set(field(LoadTestConfig::audioSchedule), new AudioFrameSchedule(50, 30))
+                        .set(
+                                field(LoadTestConfig::sloBudget),
+                                new SloBudget(99.5, 50L, 150, 300, 1500))
+                        .create();
+
+        assertThat(soak900.framesPerCall()).isEqualTo(45_000);
     }
 
     private LoadTestConfig validConfig(boolean tlsEnabled) {

@@ -5,6 +5,7 @@ import com.voicepulse.conversation.domain.model.AirlineDisruptionTicket;
 import com.voicepulse.conversation.domain.model.CustomerProfile;
 import com.voicepulse.conversation.domain.model.DialogTurnResult;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
+import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelayPort;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.shared.model.Pnr;
@@ -55,6 +56,7 @@ public class MockLlmConversationProcessor implements ConversationDialogProcessor
 
     private final @NonNull ConversationResponseGenerator responseGenerator;
     private final @NonNull DisruptionTriageCoordinator triageCoordinator;
+    private final @NonNull SyntheticInferenceDelayPort syntheticInferenceDelayPort;
 
     /**
      * Processes a conversational turn for the given session and user utterance.
@@ -72,6 +74,7 @@ public class MockLlmConversationProcessor implements ConversationDialogProcessor
         Objects.requireNonNull(timestamp, "timestamp cannot be null");
 
         long startNanos = System.nanoTime();
+        syntheticInferenceDelayPort.applySyntheticDelay();
         String responseText;
         Optional<AirlineDisruptionTicket> ticketOpt = Optional.empty();
 

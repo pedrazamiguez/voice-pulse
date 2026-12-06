@@ -16,6 +16,7 @@ cd "$REPO_ROOT"
 log_info "Validating Docker Compose configurations..."
 docker compose config --quiet || log_fail "docker-compose.yml validation failed"
 docker compose -f docker-compose.infra.yml config --quiet || log_fail "docker-compose.infra.yml validation failed"
+docker compose -f docker-compose.multinode.yml config --quiet || log_fail "docker-compose.multinode.yml validation failed"
 log_success "Docker Compose configurations are valid"
 
 log_info "Validating Prometheus configuration and alert rules via promtool..."

@@ -88,6 +88,7 @@ public final class LoadPlanService implements BuildLoadPlanUseCase {
     private LoadProfilePreset resolvePreset(String rawProfile) {
         return switch (rawProfile) {
             case "smoke" -> new LoadProfilePreset.Smoke();
+            case "soak" -> new LoadProfilePreset.Soak();
             case "storm_surge" -> new LoadProfilePreset.StormSurge();
             case "custom" ->
                     new LoadProfilePreset.Custom(

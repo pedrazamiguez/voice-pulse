@@ -29,6 +29,8 @@ All services expose Prometheus metrics via Spring Boot Actuator (`/actuator/prom
 * `voicepulse_bargein_events_total`: Total count of caller interruptions detected.
 
 ### Latency Histograms
+* `voicepulse_audio_publish_seconds{outcome="success|failure"}`: Gateway-to-Kafka broker ACK publish latency histogram (`p50`, `p95`, `p99`, SLO buckets `1ms`–`3s`).
+* `voicepulse_audio_e2e_ingestion_seconds{stage="consumer_ack|worker_processed"}`: End-to-end audio ingestion latency from gateway WebSocket ingress (`AudioChunkEnvelope.timestamp()`) to `conversation-engine` Kafka consumer receipt (`consumer_ack`) and pinned worker completion (`worker_processed`).
 * `voicepulse_ttfa_seconds`: Latency distribution of conversational turn responses.
 * `voicepulse_bargein_purge_seconds`: Latency distribution of playback interrupt buffer flush.
 * `voicepulse_llm_inference_seconds`: Turn generation time in the Conversation Engine.

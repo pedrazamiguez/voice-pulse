@@ -22,6 +22,12 @@ class PropertiesLoadConfigAdapterTest {
                         adapter.requireRawValue(
                                 "voicepulse.load.profile.storm_surge.concurrent-callers"))
                 .isEqualTo("10000");
+        assertThat(adapter.requireRawValue("voicepulse.load.profile.soak.concurrent-callers"))
+                .isEqualTo("100");
+        assertThat(adapter.requireRawValue("voicepulse.load.profile.soak.ramp-seconds"))
+                .isEqualTo("30");
+        assertThat(adapter.requireRawValue("voicepulse.load.profile.soak.call-duration-seconds"))
+                .isEqualTo("600");
     }
 
     @Test

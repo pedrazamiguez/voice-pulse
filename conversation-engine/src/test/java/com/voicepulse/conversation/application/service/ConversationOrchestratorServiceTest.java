@@ -15,6 +15,7 @@ import com.voicepulse.conversation.domain.model.DialogTurnResult;
 import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationStatePublisherPort;
+import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelayPort;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluationResult;
@@ -49,6 +50,7 @@ class ConversationOrchestratorServiceTest {
     @Mock private CallControlDispatcherPort callControlDispatcher;
 
     @Mock private ConversationStatePublisherPort statePublisher;
+    @Mock private SyntheticInferenceDelayPort syntheticInferenceDelayPort;
 
     @Captor private ArgumentCaptor<CallStateTransitioned> transitionCaptor;
 
@@ -70,7 +72,8 @@ class ConversationOrchestratorServiceTest {
                         dialogProcessor,
                         bargeInEvaluator,
                         callControlDispatcher,
-                        statePublisher);
+                        statePublisher,
+                        syntheticInferenceDelayPort);
         callId = CallId.generate();
         now = Instant.now();
     }
@@ -206,6 +209,49 @@ class ConversationOrchestratorServiceTest {
                 sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId);
         assertThat(evaluator.completedTurnCount()).isEqualTo(1);
         assertThat(evaluator.isTurnComplete()).isFalse();
+        verify(dialogProcessor, never()).processTurn(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "processAudioChunk triggers dialogProcessor.processTurn on VAD turn boundary when"
+                    + " shouldTriggerOnVadTurnBoundary is true")
+    void processAudioChunk_vadTurnBoundaryWithSyntheticTrigger_invokesDialogProcessor() {
+        ConversationSession session = sessionRegistry.getOrCreate(callId, now);
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        byte[] speechFrame = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 8000);
+        byte[] silenceFrame = SyntheticAudioTestFactory.generateSilenceFrame();
+
+        when(syntheticInferenceDelayPort.shouldTriggerOnVadTurnBoundary()).thenReturn(true);
+        when(dialogProcessor.processTurn(any(), any(), any()))
+                .thenReturn(
+                        new DialogTurnResult(
+                                "Welcome",
+                                new CallSessionState.Greeting(now),
+                                Optional.empty(),
+                                1_000L));
+
+        for (long seq = 0; seq < 3; seq++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            now.plusMillis(seq * 20),
+                            speechFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+
+        for (long seq = 3; seq < 28; seq++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            now.plusMillis(seq * 20),
+                            silenceFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+
+        verify(dialogProcessor).processTurn(eq(session), any(), any());
     }
 
     @Test

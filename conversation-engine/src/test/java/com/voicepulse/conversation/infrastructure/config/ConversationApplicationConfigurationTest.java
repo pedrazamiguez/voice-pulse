@@ -24,6 +24,7 @@ import com.voicepulse.conversation.infrastructure.fallback.NoOpDisruptionTicketP
 import com.voicepulse.conversation.infrastructure.fallback.NoOpOperatorRoutingPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpProcessAudioChunkUseCase;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpProgressConversationUseCase;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpTicketIntentPublisherPort;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,8 @@ class ConversationApplicationConfigurationTest {
                             NoOpDisruptionTicketPort.class,
                             NoOpOperatorRoutingPort.class,
                             NoOpTicketIntentPublisherPort.class,
-                            NoOpConversationDialogProcessorPort.class);
+                            NoOpConversationDialogProcessorPort.class,
+                            NoOpSyntheticInferenceDelayPort.class);
 
     @Test
     @DisplayName(

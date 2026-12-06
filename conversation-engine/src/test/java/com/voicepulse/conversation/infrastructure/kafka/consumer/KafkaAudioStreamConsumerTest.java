@@ -13,6 +13,7 @@ import com.voicepulse.conversation.infrastructure.kafka.sequence.MonotonicSequen
 import com.voicepulse.conversation.infrastructure.kafka.sequence.SequenceValidationResult;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
 import com.voicepulse.conversation.infrastructure.kafka.worker.WorkerBackpressureMonitor;
+import com.voicepulse.conversation.infrastructure.metrics.AudioPipelineLatencyRecorder;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
@@ -39,6 +40,8 @@ class KafkaAudioStreamConsumerTest {
 
     @Mock private ProcessAudioChunkUseCase processAudioChunkUseCase;
 
+    @Mock private AudioPipelineLatencyRecorder latencyRecorder;
+
     @InjectMocks private KafkaAudioStreamConsumer consumer;
 
     @Captor private ArgumentCaptor<Runnable> taskCaptor;
@@ -62,11 +65,13 @@ class KafkaAudioStreamConsumerTest {
         consumer.onAudioChunk(envelope, callId.toString(), 0, 10L);
 
         assertThat(consumer.getProcessedChunksCount()).isEqualTo(1);
+        verify(latencyRecorder).recordConsumerAck(envelope.timestamp());
         verify(workerPool).dispatch(eq(callId), taskCaptor.capture());
 
         // Execute task dispatched to the worker
         taskCaptor.getValue().run();
         verify(processAudioChunkUseCase).processAudioChunk(chunkCaptor.capture());
+        verify(latencyRecorder).recordWorkerProcessed(envelope.timestamp());
 
         AudioChunk dispatchedChunk = chunkCaptor.getValue();
         assertThat(dispatchedChunk.sessionId().toCallId()).isEqualTo(callId);
@@ -104,6 +109,7 @@ class KafkaAudioStreamConsumerTest {
         consumer.onAudioChunk(envelope, callId.toString(), 0, 12L);
 
         assertThat(consumer.getProcessedChunksCount()).isEqualTo(1);
+        verify(latencyRecorder, never()).recordConsumerAck(any());
         verify(workerPool, never()).dispatch(eq(callId), any());
         verify(processAudioChunkUseCase, never()).processAudioChunk(any());
     }
@@ -121,6 +127,7 @@ class KafkaAudioStreamConsumerTest {
         consumer.onAudioChunk(envelope, callId.toString(), 0, 14L);
 
         assertThat(consumer.getProcessedChunksCount()).isEqualTo(1);
+        verify(latencyRecorder, never()).recordConsumerAck(any());
         verify(workerPool, never()).dispatch(eq(callId), any());
         verify(processAudioChunkUseCase, never()).processAudioChunk(any());
     }

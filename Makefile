@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-smoke-ci load-storm load-test
+.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-smoke-ci load-storm load-test load-soak load-ab-sampling load-capacity load-multinode
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -271,4 +271,17 @@ load-test: ## Run configurable Gatling load test (LOAD_PROFILE=$(LOAD_PROFILE))
 	@$(MVN) -pl load-generator test-compile gatling:test \
 		-Dvoicepulse.load.profile=$(LOAD_PROFILE) $(LOAD_JVM_ARGS)
 	@printf "$(GREEN)✅ Gatling load simulation passed.$(NC)\n"
+
+load-soak: ## Run sustained 100-caller soak benchmark with memory & queue depth sampling
+	@./scripts/load-soak-monitor.sh
+
+load-ab-sampling: ## Run 200-caller OTel sampling A/B comparison (1.0 vs 0.10 vs 0.05)
+	@./scripts/load-ab-sampling.sh
+
+load-capacity: ## Run host tuning pre-flight and SIMPLE-mode capacity Gatling test
+	@./scripts/load-capacity-preflight.sh
+	@$(MAKE) load-test LOAD_PROFILE=$(LOAD_PROFILE)
+
+load-multinode: ## Run staged multi-node (1k -> 5k -> 10k) benchmark against docker-compose.multinode.yml
+	@./scripts/load-multinode-staged.sh
 

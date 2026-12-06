@@ -1,5 +1,7 @@
 package com.voicepulse.gateway.infrastructure.config;
 
+import com.voicepulse.gateway.infrastructure.fallback.NoOpKafkaAckCallback;
+import com.voicepulse.gateway.infrastructure.kafka.KafkaAckCallback;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.infrastructure.kafka.serializer.AudioChunkEnvelopeSerializer;
 import com.voicepulse.shared.infrastructure.tracing.KafkaHeadersTracePropagator;
@@ -78,5 +80,12 @@ public class GatewayKafkaConfiguration {
     @ConditionalOnMissingBean(KafkaHeadersTracePropagator.class)
     public KafkaHeadersTracePropagator noOpGatewayKafkaHeadersTracePropagator() {
         return KafkaHeadersTracePropagator.noOp();
+    }
+
+    @Bean
+    @Fallback
+    @ConditionalOnMissingBean(KafkaAckCallback.class)
+    public KafkaAckCallback noOpKafkaAckCallback() {
+        return new NoOpKafkaAckCallback();
     }
 }

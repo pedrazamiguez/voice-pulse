@@ -17,6 +17,7 @@ import com.voicepulse.conversation.infrastructure.fallback.NoOpCallControlDispat
 import com.voicepulse.conversation.infrastructure.fallback.NoOpCustomerLookupPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpDisruptionTicketPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpOperatorRoutingPort;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpTicketIntentPublisherPort;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -47,7 +48,8 @@ class ConversationMetricsConfigurationTest {
                             NoOpCustomerLookupPort.class,
                             NoOpDisruptionTicketPort.class,
                             NoOpOperatorRoutingPort.class,
-                            NoOpTicketIntentPublisherPort.class);
+                            NoOpTicketIntentPublisherPort.class,
+                            NoOpSyntheticInferenceDelayPort.class);
 
     @Test
     @DisplayName(

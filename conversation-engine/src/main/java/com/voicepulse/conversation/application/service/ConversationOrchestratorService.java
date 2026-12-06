@@ -11,6 +11,7 @@ import com.voicepulse.conversation.domain.ports.inbound.ProgressConversationUseC
 import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationStatePublisherPort;
+import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelayPort;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluationResult;
@@ -46,12 +47,14 @@ public class ConversationOrchestratorService
     private static final String INITIAL_GREETING_PROMPT =
             "Welcome to the Airline Disruption Hotline. To quickly assist you, please state your"
                     + " six-character booking reference or PNR.";
+    private static final String SYNTHETIC_VAD_UTTERANCE = "synthetic vad turn";
 
     private final @NonNull ConversationSessionRegistry sessionRegistry;
     private final @NonNull ConversationDialogProcessorPort dialogProcessor;
     private final @NonNull BargeInEvaluator bargeInEvaluator;
     private final @NonNull CallControlDispatcherPort callControlDispatcher;
     private final @NonNull ConversationStatePublisherPort statePublisher;
+    private final @NonNull SyntheticInferenceDelayPort syntheticInferenceDelayPort;
 
     @Override
     public ConversationSession startConversation(CallId callId, Instant connectedAt) {
@@ -148,6 +151,14 @@ public class ConversationOrchestratorService
                     callId,
                     vadResult.contiguousSilenceMs());
             trailingSilenceEvaluator.reset();
+            if (syntheticInferenceDelayPort.shouldTriggerOnVadTurnBoundary()) {
+                DialogTurnResult turnResult =
+                        dialogProcessor.processTurn(
+                                session, SYNTHETIC_VAD_UTTERANCE, chunk.timestamp());
+                session.recordBotPrompt(
+                        turnResult.responseText(), turnResult.executionDurationNanos());
+                session.recordTurn(chunk.timestamp());
+            }
         }
 
         drainAndPublishEvents(session);
