@@ -82,6 +82,19 @@ voicepulse:
         min-latency: ${AI_MOCK_MIN_LATENCY:0ms}
         max-latency: ${AI_MOCK_MAX_LATENCY:0ms}
         trigger-on-vad-turn-boundary: ${AI_MOCK_TRIGGER_ON_VAD_TURN:false}
+    stt:
+      mode: ${STT_MODE:mock}
+      endpoint-url: ${STT_ENDPOINT_URL:http://localhost:8000/v1/audio/transcriptions}
+      model: ${STT_MODEL:Systran/faster-whisper-small}
+      language: ${STT_LANGUAGE:en}
+      timeout: ${STT_TIMEOUT:5s}
+      api-key: ${STT_API_KEY:}
+      mock-transcript: ${STT_MOCK_TRANSCRIPT:}
+      buffer:
+        min-speech-energy-threshold: ${STT_BUFFER_MIN_SPEECH_ENERGY:500.0}
+        min-speech-frames: ${STT_BUFFER_MIN_SPEECH_FRAMES:2}
+        max-utterance-duration: ${STT_BUFFER_MAX_UTTERANCE_DURATION:15s}
+        max-inter-word-silence: ${STT_BUFFER_MAX_INTER_WORD_SILENCE:500ms}
     tracing:
       enabled: ${OTEL_TRACING_ENABLED:true}
       audio-frame-sample-interval: ${OTEL_AUDIO_FRAME_SAMPLE_INTERVAL:50}

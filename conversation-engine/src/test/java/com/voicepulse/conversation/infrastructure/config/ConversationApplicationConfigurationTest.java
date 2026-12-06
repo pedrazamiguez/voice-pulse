@@ -6,10 +6,12 @@ import com.voicepulse.conversation.application.dialog.ConversationResponseGenera
 import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.application.dialog.MockLlmConversationProcessor;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
+import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.application.service.ConversationOrchestratorService;
 import com.voicepulse.conversation.domain.ports.inbound.ProcessAudioChunkUseCase;
 import com.voicepulse.conversation.domain.ports.inbound.ProgressConversationUseCase;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
+import com.voicepulse.conversation.domain.ports.outbound.SpeechToTextPort;
 import com.voicepulse.conversation.domain.service.SkillGroupRoutingPolicy;
 import com.voicepulse.conversation.infrastructure.ai.LiveLlmConversationProcessor;
 import com.voicepulse.conversation.infrastructure.ai.LlmPromptBuilder;
@@ -24,8 +26,14 @@ import com.voicepulse.conversation.infrastructure.fallback.NoOpDisruptionTicketP
 import com.voicepulse.conversation.infrastructure.fallback.NoOpOperatorRoutingPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpProcessAudioChunkUseCase;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpProgressConversationUseCase;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSpeechToTextPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpTicketIntentPublisherPort;
+import com.voicepulse.conversation.infrastructure.stt.MockSttAdapter;
+import com.voicepulse.conversation.infrastructure.stt.MultipartFormBodyBuilder;
+import com.voicepulse.conversation.infrastructure.stt.OpenAiCompatibleSttAdapter;
+import com.voicepulse.conversation.infrastructure.stt.PcmToWavEncoder;
+import com.voicepulse.conversation.infrastructure.stt.config.SttClientConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -40,7 +48,9 @@ class ConversationApplicationConfigurationTest {
                     .withUserConfiguration(
                             ConversationApplicationConfiguration.class,
                             AiInferenceConfiguration.class,
+                            SttClientConfiguration.class,
                             ConversationSessionRegistry.class,
+                            SpeechUtteranceBufferRegistry.class,
                             ConversationResponseGenerator.class,
                             DisruptionTriageCoordinator.class,
                             MockLlmConversationProcessor.class,
@@ -48,6 +58,10 @@ class ConversationApplicationConfigurationTest {
                             OpenAiCompatibleChatClient.class,
                             LlmToolCallDispatcher.class,
                             LiveLlmConversationProcessor.class,
+                            PcmToWavEncoder.class,
+                            MultipartFormBodyBuilder.class,
+                            MockSttAdapter.class,
+                            OpenAiCompatibleSttAdapter.class,
                             ConversationOrchestratorService.class,
                             NoOpProcessAudioChunkUseCase.class,
                             NoOpProgressConversationUseCase.class,
@@ -58,6 +72,7 @@ class ConversationApplicationConfigurationTest {
                             NoOpOperatorRoutingPort.class,
                             NoOpTicketIntentPublisherPort.class,
                             NoOpConversationDialogProcessorPort.class,
+                            NoOpSpeechToTextPort.class,
                             NoOpSyntheticInferenceDelayPort.class);
 
     @Test
@@ -132,6 +147,40 @@ class ConversationApplicationConfigurationTest {
                             assertThat(port)
                                     .isInstanceOf(LiveLlmConversationProcessor.class)
                                     .isNotInstanceOf(NoOpConversationDialogProcessorPort.class);
+                        });
+    }
+
+    @Test
+    @DisplayName(
+            "Default mock STT mode activates MockSttAdapter and supersedes NoOpSpeechToTextPort")
+    void applicationBeans_defaultMockSttModeSelectsMockAdapter() {
+        contextRunner.run(
+                context -> {
+                    assertThat(context).hasSingleBean(SpeechUtteranceBufferRegistry.class);
+                    assertThat(context).hasSingleBean(MockSttAdapter.class);
+                    assertThat(context).doesNotHaveBean(OpenAiCompatibleSttAdapter.class);
+
+                    SpeechToTextPort sttPort = context.getBean(SpeechToTextPort.class);
+                    assertThat(sttPort)
+                            .isInstanceOf(MockSttAdapter.class)
+                            .isNotInstanceOf(NoOpSpeechToTextPort.class);
+                });
+    }
+
+    @Test
+    @DisplayName("Live STT mode activates OpenAiCompatibleSttAdapter and disables MockSttAdapter")
+    void applicationBeans_liveSttModeSelectsLiveAdapter() {
+        contextRunner
+                .withPropertyValues("voicepulse.conversation.stt.mode=live")
+                .run(
+                        context -> {
+                            assertThat(context).hasSingleBean(OpenAiCompatibleSttAdapter.class);
+                            assertThat(context).doesNotHaveBean(MockSttAdapter.class);
+
+                            SpeechToTextPort sttPort = context.getBean(SpeechToTextPort.class);
+                            assertThat(sttPort)
+                                    .isInstanceOf(OpenAiCompatibleSttAdapter.class)
+                                    .isNotInstanceOf(NoOpSpeechToTextPort.class);
                         });
     }
 }

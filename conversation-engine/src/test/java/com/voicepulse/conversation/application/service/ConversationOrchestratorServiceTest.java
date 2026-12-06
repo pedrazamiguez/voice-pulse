@@ -2,25 +2,30 @@ package com.voicepulse.conversation.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
+import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
 import com.voicepulse.conversation.domain.event.TurnCompleted;
 import com.voicepulse.conversation.domain.model.DialogTurnResult;
 import com.voicepulse.conversation.domain.ports.outbound.CallControlDispatcherPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProcessorPort;
 import com.voicepulse.conversation.domain.ports.outbound.ConversationStatePublisherPort;
+import com.voicepulse.conversation.domain.ports.outbound.SpeechToTextPort;
 import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelayPort;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluationResult;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluator;
+import com.voicepulse.conversation.domain.vad.SpeechUtteranceBufferConfig;
 import com.voicepulse.conversation.domain.vad.SyntheticAudioTestFactory;
 import com.voicepulse.conversation.domain.vad.TrailingSilenceEvaluator;
 import com.voicepulse.conversation.domain.vad.TurnPhase;
@@ -29,8 +34,15 @@ import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.CallSessionId;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,6 +64,7 @@ class ConversationOrchestratorServiceTest {
 
     @Mock private ConversationStatePublisherPort statePublisher;
     @Mock private SyntheticInferenceDelayPort syntheticInferenceDelayPort;
+    @Mock private SpeechToTextPort speechToTextPort;
 
     @Captor private ArgumentCaptor<CallStateTransitioned> transitionCaptor;
 
@@ -60,6 +73,8 @@ class ConversationOrchestratorServiceTest {
     @Captor private ArgumentCaptor<BargeInInterrupt> interruptCaptor;
 
     private ConversationSessionRegistry sessionRegistry;
+    private SpeechUtteranceBufferRegistry utteranceBufferRegistry;
+    private ExecutorService sttVirtualThreadExecutor;
     private ConversationOrchestratorService service;
     private CallId callId;
     private Instant now;
@@ -67,16 +82,30 @@ class ConversationOrchestratorServiceTest {
     @BeforeEach
     void setUp() {
         sessionRegistry = new ConversationSessionRegistry();
+        utteranceBufferRegistry =
+                new SpeechUtteranceBufferRegistry(SpeechUtteranceBufferConfig.defaultConfig());
+        sttVirtualThreadExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        lenient()
+                .when(speechToTextPort.transcribe(any(), any(), any()))
+                .thenReturn(Optional.empty());
         service =
                 new ConversationOrchestratorService(
                         sessionRegistry,
+                        utteranceBufferRegistry,
                         dialogProcessor,
                         bargeInEvaluator,
                         callControlDispatcher,
                         statePublisher,
-                        syntheticInferenceDelayPort);
+                        syntheticInferenceDelayPort,
+                        speechToTextPort,
+                        sttVirtualThreadExecutor);
         callId = CallId.generate();
         now = Instant.now();
+    }
+
+    @AfterEach
+    void tearDown() {
+        sttVirtualThreadExecutor.close();
     }
 
     @Test
@@ -210,7 +239,197 @@ class ConversationOrchestratorServiceTest {
                 sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId);
         assertThat(evaluator.completedTurnCount()).isEqualTo(1);
         assertThat(evaluator.isTurnComplete()).isFalse();
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(
+                        () ->
+                                verify(speechToTextPort)
+                                        .transcribe(
+                                                eq(callId),
+                                                any(byte[].class),
+                                                eq(AudioFormat.PCM_16KHZ_MONO)));
         verify(dialogProcessor, never()).processTurn(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "processAudioChunk flushes buffered utterance to SpeechToTextPort on a Virtual Thread"
+                    + " and progresses turn")
+    void
+            processAudioChunk_turnBoundaryWithTranscript_transcribesOnVirtualThreadAndProgressesTurn() {
+        ConversationSession session = sessionRegistry.getOrCreate(callId, now);
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        byte[] speechFrame = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 8000);
+        byte[] silenceFrame = SyntheticAudioTestFactory.generateSilenceFrame();
+
+        AtomicBoolean executedOnVirtualThread = new AtomicBoolean(false);
+        when(speechToTextPort.transcribe(
+                        eq(callId), any(byte[].class), eq(AudioFormat.PCM_16KHZ_MONO)))
+                .thenAnswer(
+                        invocation -> {
+                            executedOnVirtualThread.set(Thread.currentThread().isVirtual());
+                            byte[] pcm = invocation.getArgument(1);
+                            assertThat(pcm).hasSize(3 * 640);
+                            return Optional.of("A8F9X2");
+                        });
+
+        when(dialogProcessor.processTurn(eq(session), eq("A8F9X2"), any()))
+                .thenReturn(
+                        new DialogTurnResult(
+                                "I heard Alpha-8-Foxtrot-9-Xray-2. Is that correct?",
+                                new CallSessionState.AwaitingBookingConfirmation("A8F9X2", now),
+                                Optional.empty(),
+                                500_000L));
+
+        streamSpeechAndSilence(sessionId, 0L, 3, 25, speechFrame, silenceFrame);
+
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(
+                        () -> {
+                            assertThat(executedOnVirtualThread).isTrue();
+                            verify(dialogProcessor).processTurn(eq(session), eq("A8F9X2"), any());
+                            assertThat(session.turnCount()).isEqualTo(1);
+                        });
+    }
+
+    @Test
+    @DisplayName(
+            "processAudioChunk ignores blank transcripts and STT runtime exceptions without"
+                    + " crashing")
+    void processAudioChunk_blankOrFailingStt_doesNotInvokeDialogProcessor() {
+        sessionRegistry.getOrCreate(callId, now);
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        byte[] speechFrame = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 8000);
+        byte[] silenceFrame = SyntheticAudioTestFactory.generateSilenceFrame();
+
+        when(speechToTextPort.transcribe(eq(callId), any(), any()))
+                .thenReturn(Optional.of("   "))
+                .thenThrow(new IllegalStateException("STT timeout"));
+
+        streamSpeechAndSilence(sessionId, 0L, 3, 25, speechFrame, silenceFrame);
+        streamSpeechAndSilence(sessionId, 28L, 3, 25, speechFrame, silenceFrame);
+
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(
+                        () ->
+                                verify(speechToTextPort, times(2))
+                                        .transcribe(eq(callId), any(), any()));
+        verify(dialogProcessor, never()).processTurn(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "BargeInDetected clears utterance buffer and resets TrailingSilenceEvaluator so"
+                    + " pre-barge-in audio never leaks")
+    void processAudioChunk_bargeIn_clearsUtteranceBufferAndResetsEvaluator() {
+        ConversationSession session = sessionRegistry.getOrCreate(callId, now);
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        byte[] speechFrame = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 8000);
+        byte[] silenceFrame = SyntheticAudioTestFactory.generateSilenceFrame();
+
+        // Accumulate pre-barge-in speech while LISTENING
+        for (long seq = 0; seq < 3; seq++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            now.plusMillis(seq * 20),
+                            speechFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+        assertThat(utteranceBufferRegistry.activeBufferCount()).isEqualTo(1);
+
+        // Bot starts speaking and caller barges in
+        session.startBotTurn(now.plusMillis(100));
+        when(bargeInEvaluator.evaluate(any(byte[].class), eq(true)))
+                .thenReturn(BargeInEvaluationResult.triggered(3000.0, 0.95));
+
+        service.processAudioChunk(
+                new AudioChunk(
+                        sessionId,
+                        3L,
+                        now.plusMillis(120),
+                        speechFrame,
+                        AudioFormat.PCM_16KHZ_MONO));
+
+        assertThat(utteranceBufferRegistry.drainUtterance(callId)).isEmpty();
+        assertThat(sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId).isTurnComplete())
+                .isFalse();
+
+        // Trailing silence alone after barge-in must not emit stale pre-barge-in audio
+        for (long seq = 4; seq < 29; seq++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            now.plusMillis(120 + seq * 20),
+                            silenceFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+        verify(speechToTextPort, never()).transcribe(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "terminateConversation evicts utterance buffer and suppresses late STT transcript"
+                    + " resurrection")
+    void terminateConversation_suppressesLateSttTranscript() throws InterruptedException {
+        sessionRegistry.getOrCreate(callId, now);
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        byte[] speechFrame = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 8000);
+        byte[] silenceFrame = SyntheticAudioTestFactory.generateSilenceFrame();
+
+        CountDownLatch sttStarted = new CountDownLatch(1);
+        CountDownLatch allowSttReturn = new CountDownLatch(1);
+        when(speechToTextPort.transcribe(eq(callId), any(), any()))
+                .thenAnswer(
+                        invocation -> {
+                            sttStarted.countDown();
+                            assertThat(allowSttReturn.await(2, TimeUnit.SECONDS)).isTrue();
+                            return Optional.of("Late transcript");
+                        });
+
+        streamSpeechAndSilence(sessionId, 0L, 3, 25, speechFrame, silenceFrame);
+        assertThat(sttStarted.await(2, TimeUnit.SECONDS)).isTrue();
+
+        service.terminateConversation(callId, "CLIENT_HANGUP", now.plusSeconds(5));
+        assertThat(utteranceBufferRegistry.activeBufferCount()).isZero();
+
+        allowSttReturn.countDown();
+        await().during(Duration.ofMillis(150))
+                .atMost(Duration.ofSeconds(1))
+                .untilAsserted(() -> assertThat(service.findSession(callId)).isEmpty());
+
+        verify(dialogProcessor, never()).processTurn(any(), any(), any());
+    }
+
+    private void streamSpeechAndSilence(
+            CallSessionId sessionId,
+            long startSeq,
+            int speechFrames,
+            int silenceFrames,
+            byte[] speechFrame,
+            byte[] silenceFrame) {
+        long seq = startSeq;
+        for (int i = 0; i < speechFrames; i++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            now.plusMillis(seq * 20),
+                            speechFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+            seq++;
+        }
+        for (int i = 0; i < silenceFrames; i++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            now.plusMillis(seq * 20),
+                            silenceFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+            seq++;
+        }
     }
 
     @Test
