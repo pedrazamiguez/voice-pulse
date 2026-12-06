@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(voice-pipeline): wire CallStarted/CallTerminated signaling and outbound TTS audio envelope ([#171](https://github.com/pedrazamiguez/voice-pulse/issues/171))
 - feat(conversation): implement VAD speech frame buffering and Virtual-Thread STT adapter ([#172](https://github.com/pedrazamiguez/voice-pulse/issues/172))
 - feat(conversation): implement interruptible TTS synthesis and outbound Kafka PCM streaming ([#173](https://github.com/pedrazamiguez/voice-pulse/issues/173))
+- feat(gateway): stream outbound bot TTS audio to caller WebSocket with barge-in and bridge preemption ([#174](https://github.com/pedrazamiguez/voice-pulse/issues/174))
 
 ### Changed
 - perf(load-test): harden end-to-end latency visibility, soak stability, and multi-node benchmarking ([#195](https://github.com/pedrazamiguez/voice-pulse/issues/195))
