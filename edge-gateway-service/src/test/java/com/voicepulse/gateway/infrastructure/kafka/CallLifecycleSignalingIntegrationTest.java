@@ -45,7 +45,7 @@ import reactor.core.publisher.Mono;
         })
 @EmbeddedKafka(
         controlledShutdown = true,
-        topics = {"telephony.calls.raw", "telephony.calls.control"},
+        topics = {"telephony.calls.raw", "telephony.calls.control", "telephony.calls.outbound"},
         partitions = 1)
 @DirtiesContext
 @DisplayName("Call Lifecycle Signaling End-to-End Gateway Integration Tests")

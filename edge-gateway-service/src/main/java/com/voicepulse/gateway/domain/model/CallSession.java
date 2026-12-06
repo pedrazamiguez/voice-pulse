@@ -141,6 +141,28 @@ public class CallSession {
         }
     }
 
+    /**
+     * Returns whether the session is currently eligible to receive synthesized bot TTS audio
+     * frames.
+     *
+     * @return {@code true} in {@link CallSessionState.Connected} or {@link
+     *     CallSessionState.Streaming}, {@code false} in {@link CallSessionState.Bridged} or {@link
+     *     CallSessionState.Disconnected}
+     */
+    public boolean isAcceptingBotAudio() {
+        lock.lock();
+        try {
+            return switch (this.state) {
+                case CallSessionState.Connected ignored -> true;
+                case CallSessionState.Streaming ignored -> true;
+                case CallSessionState.Bridged ignored -> false;
+                case CallSessionState.Disconnected ignored -> false;
+            };
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public Optional<String> bridgedOperatorId() {
         lock.lock();
         try {

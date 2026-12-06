@@ -45,7 +45,10 @@ import org.springframework.test.annotation.DirtiesContext;
             "voicepulse.gateway.kafka.control-topic=telephony.calls.control",
             "voicepulse.gateway.kafka.consumer-group=edge-gateway-control-test-group"
         })
-@EmbeddedKafka(controlledShutdown = true, topics = "telephony.calls.control", partitions = 1)
+@EmbeddedKafka(
+        controlledShutdown = true,
+        topics = {"telephony.calls.control", "telephony.calls.outbound"},
+        partitions = 1)
 @DirtiesContext
 @DisplayName("CallControlSignaling Consumer Kafka Integration Tests")
 class CallControlSignalingIntegrationTest {

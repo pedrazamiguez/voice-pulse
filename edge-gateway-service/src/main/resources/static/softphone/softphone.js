@@ -22,6 +22,7 @@ class VoicePulseSoftphone {
         this.isMuted = false;
         this.isConnected = false;
         this.nextPlaybackTime = 0;
+        this.scheduledSources = [];
 
         this.metrics = {
             packetsSent: 0,
@@ -257,6 +258,10 @@ class VoicePulseSoftphone {
         }
         this.updateTelemetryDom();
 
+        if (!arrayBuffer || arrayBuffer.byteLength < 2) {
+            return;
+        }
+
         if (!this.audioContext || this.audioContext.state === 'closed') {
             return;
         }
@@ -281,9 +286,22 @@ class VoicePulseSoftphone {
         source.connect(this.audioContext.destination);
 
         const now = this.audioContext.currentTime;
-        if (this.nextPlaybackTime < now || this.nextPlaybackTime > now + 0.1) {
+        if (this.nextPlaybackTime < now) {
             this.nextPlaybackTime = now + 0.025; // 25ms jitter buffer
         }
+
+        this.scheduledSources.push(source);
+        source.onended = () => {
+            const idx = this.scheduledSources.indexOf(source);
+            if (idx !== -1) {
+                this.scheduledSources.splice(idx, 1);
+            }
+            try {
+                source.disconnect();
+            } catch (e) {
+                // Ignore disconnect error
+            }
+        };
 
         source.start(this.nextPlaybackTime);
         this.nextPlaybackTime += audioBuffer.duration;
@@ -302,7 +320,28 @@ class VoicePulseSoftphone {
         }
     }
 
+    stopScheduledPlayback() {
+        if (this.scheduledSources && this.scheduledSources.length > 0) {
+            const sourcesToStop = this.scheduledSources.slice();
+            this.scheduledSources = [];
+            for (const source of sourcesToStop) {
+                try {
+                    source.onended = null;
+                    source.stop();
+                } catch (e) {
+                    // Ignore if already stopped or not started
+                }
+                try {
+                    source.disconnect();
+                } catch (e) {
+                    // Ignore disconnect error
+                }
+            }
+        }
+    }
+
     handleInterrupt() {
+        this.stopScheduledPlayback();
         if (this.audioContext && this.audioContext.state !== 'closed') {
             this.nextPlaybackTime = this.audioContext.currentTime;
         } else {
@@ -438,6 +477,8 @@ class VoicePulseSoftphone {
             this.analyserNode.disconnect();
             this.analyserNode = null;
         }
+
+        this.stopScheduledPlayback();
 
         if (this.audioContext && this.audioContext.state !== 'closed') {
             this.audioContext.close();

@@ -127,8 +127,13 @@ public class CallSessionService
     @Override
     public void interruptPlayback(CallSessionId sessionId) {
         Objects.requireNonNull(sessionId, SESSION_ID_NULL_MSG);
-        if (sessionRegistry.findById(sessionId).isEmpty()) {
-            throw new CallSessionNotFoundException(sessionId);
+        CallSession session =
+                sessionRegistry
+                        .findById(sessionId)
+                        .orElseThrow(() -> new CallSessionNotFoundException(sessionId));
+
+        if (!session.isAcceptingBotAudio()) {
+            return;
         }
 
         audioPlaybackControlPort.interruptPlayback(sessionId);

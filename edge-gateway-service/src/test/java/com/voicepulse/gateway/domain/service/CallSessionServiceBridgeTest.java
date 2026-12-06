@@ -83,4 +83,33 @@ class CallSessionServiceBridgeTest {
         assertThat(callTerminatedCaptor.getValue().callId())
                 .isEqualTo(CallId.fromSessionId(sessionId));
     }
+
+    @Test
+    @DisplayName("interruptPlayback ignores stale barge-in when session is Bridged")
+    void shouldIgnoreInterruptPlaybackWhenSessionBridged() {
+        CallSessionId sessionId = CallSessionId.generate();
+        Instant t0 = Instant.now().minusSeconds(5);
+        CallSession session = CallSession.start(sessionId, t0);
+        session.rerouteToOperator(
+                "op-99", "/ws/operators/op-99/calls/" + sessionId + "/audio", t0.plusSeconds(1));
+        when(sessionRegistry.findById(sessionId)).thenReturn(Optional.of(session));
+
+        service.interruptPlayback(sessionId);
+
+        verifyNoInteractions(audioPlaybackControlPort);
+    }
+
+    @Test
+    @DisplayName("interruptPlayback ignores stale barge-in when session is Disconnected")
+    void shouldIgnoreInterruptPlaybackWhenSessionDisconnected() {
+        CallSessionId sessionId = CallSessionId.generate();
+        Instant t0 = Instant.now().minusSeconds(5);
+        CallSession session = CallSession.start(sessionId, t0);
+        session.terminate(DisconnectReason.CLIENT_HANGUP, t0.plusSeconds(1));
+        when(sessionRegistry.findById(sessionId)).thenReturn(Optional.of(session));
+
+        service.interruptPlayback(sessionId);
+
+        verifyNoInteractions(audioPlaybackControlPort);
+    }
 }

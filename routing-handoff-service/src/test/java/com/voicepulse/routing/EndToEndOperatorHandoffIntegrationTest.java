@@ -159,7 +159,9 @@ class EndToEndOperatorHandoffIntegrationTest {
                                 "--voicepulse.gateway.kafka.linger=5ms",
                                 "--voicepulse.gateway.kafka.compression-type=lz4",
                                 "--voicepulse.gateway.kafka.acks=1",
-                                "--voicepulse.gateway.kafka.control-consumer-concurrency=1");
+                                "--voicepulse.gateway.kafka.control-consumer-concurrency=1",
+                                "--voicepulse.gateway.kafka.outbound-consumer.consumer-group=edge-gateway-outbound-e2e-group",
+                                "--voicepulse.gateway.kafka.outbound-consumer.concurrency=1");
 
         gatewayPort =
                 ((ReactiveWebServerApplicationContext) gatewayContext).getWebServer().getPort();
@@ -545,6 +547,7 @@ class EndToEndOperatorHandoffIntegrationTest {
                             List.of(
                                     new NewTopic(TOPIC_CALLS_RAW, 1, (short) 1),
                                     new NewTopic(TOPIC_CALLS_CONTROL, 1, (short) 1),
+                                    new NewTopic("telephony.calls.outbound", 1, (short) 1),
                                     new NewTopic(TOPIC_TICKETS_INTENT, 1, (short) 1)))
                     .all()
                     .get(15, TimeUnit.SECONDS);
