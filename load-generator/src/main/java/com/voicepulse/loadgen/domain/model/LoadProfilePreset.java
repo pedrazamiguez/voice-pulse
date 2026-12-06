@@ -7,7 +7,10 @@ package com.voicepulse.loadgen.domain.model;
  * overridden at runtime via system properties or environment variables.
  */
 public sealed interface LoadProfilePreset
-        permits LoadProfilePreset.Smoke, LoadProfilePreset.StormSurge, LoadProfilePreset.Custom {
+        permits LoadProfilePreset.Smoke,
+                LoadProfilePreset.Soak,
+                LoadProfilePreset.StormSurge,
+                LoadProfilePreset.Custom {
 
     String profileKey();
 
@@ -16,6 +19,14 @@ public sealed interface LoadProfilePreset
         @Override
         public String profileKey() {
             return "smoke";
+        }
+    }
+
+    /** Sustained 100-caller soak profile (10-15 minutes) for GC and direct-memory stability. */
+    record Soak() implements LoadProfilePreset {
+        @Override
+        public String profileKey() {
+            return "soak";
         }
     }
 

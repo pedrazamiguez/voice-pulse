@@ -37,6 +37,7 @@ public class KafkaAudioFrameDispatcher {
     private final @NonNull GatewayKafkaProperties properties;
     private final @NonNull KafkaPublisherMetricsTracker metricsTracker;
     private final @NonNull KafkaHeadersTracePropagator tracePropagator;
+    private final @NonNull KafkaAckCallback ackCallback;
 
     /**
      * Dispatches an audio chunk envelope to Kafka asynchronously without blocking.
@@ -77,6 +78,7 @@ public class KafkaAudioFrameDispatcher {
                                             ex);
                                 } else {
                                     metricsTracker.recordSuccess(latencyMicros);
+                                    ackCallback.onAck(callId, envelope);
                                     if (result != null && result.getRecordMetadata() != null) {
                                         log.debug(
                                                 "Audio chunk published: callId={}, seq={},"

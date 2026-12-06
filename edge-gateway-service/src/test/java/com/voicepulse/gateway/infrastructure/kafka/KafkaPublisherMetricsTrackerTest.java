@@ -3,6 +3,9 @@ package com.voicepulse.gateway.infrastructure.kafka;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.distribution.HistogramSnapshot;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -132,5 +135,26 @@ class KafkaPublisherMetricsTrackerTest {
         assertThat(snapshot.successfulPublishedFrames()).isEqualTo(expectedTotal);
         assertThat(snapshot.failedPublishedFrames()).isZero();
         assertThat(snapshot.averagePublishLatencyMs()).isCloseTo(1.0, within(0.001));
+    }
+
+    @Test
+    @DisplayName("Attaching MeterRegistry publishes p50/p95/p99 percentiles and SLO buckets")
+    void attachMeterRegistry_publishesHistogramAndPercentiles() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        tracker.attachMeterRegistry(registry);
+
+        tracker.recordAttempt();
+        tracker.recordSuccess(5_000L);
+        tracker.recordAttempt();
+        tracker.recordSuccess(15_000L);
+
+        Timer successTimer =
+                registry.find("voicepulse_audio_publish_seconds").tag("outcome", "success").timer();
+        assertThat(successTimer).isNotNull();
+        assertThat(successTimer.count()).isEqualTo(2L);
+
+        HistogramSnapshot histogram = successTimer.takeSnapshot();
+        assertThat(histogram.percentileValues()).hasSize(3);
+        assertThat(histogram.histogramCounts()).isNotEmpty();
     }
 }

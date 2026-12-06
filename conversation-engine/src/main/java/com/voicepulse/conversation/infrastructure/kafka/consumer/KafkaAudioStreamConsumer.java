@@ -5,9 +5,11 @@ import com.voicepulse.conversation.infrastructure.kafka.sequence.MonotonicSequen
 import com.voicepulse.conversation.infrastructure.kafka.sequence.SequenceValidationResult;
 import com.voicepulse.conversation.infrastructure.kafka.worker.PinnedAudioWorkerPool;
 import com.voicepulse.conversation.infrastructure.kafka.worker.WorkerBackpressureMonitor;
+import com.voicepulse.conversation.infrastructure.metrics.AudioPipelineLatencyRecorder;
 import com.voicepulse.shared.event.AudioChunkEnvelope;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallId;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.NonNull;
@@ -41,6 +43,7 @@ public class KafkaAudioStreamConsumer {
     private final @NonNull PinnedAudioWorkerPool workerPool;
     private final @NonNull WorkerBackpressureMonitor backpressureMonitor;
     private final @NonNull ProcessAudioChunkUseCase processAudioChunkUseCase;
+    private final @NonNull AudioPipelineLatencyRecorder latencyRecorder;
 
     private final AtomicInteger processedChunksCount = new AtomicInteger(0);
 
@@ -70,8 +73,15 @@ public class KafkaAudioStreamConsumer {
 
         SequenceValidationResult validationResult = sequenceVerifier.verify(callId, sequenceNumber);
         if (validationResult.shouldDispatch()) {
+            Instant ingressTimestamp = envelope.timestamp();
+            latencyRecorder.recordConsumerAck(ingressTimestamp);
             AudioChunk chunk = envelope.toAudioChunk();
-            workerPool.dispatch(callId, () -> processAudioChunkUseCase.processAudioChunk(chunk));
+            workerPool.dispatch(
+                    callId,
+                    () -> {
+                        processAudioChunkUseCase.processAudioChunk(chunk);
+                        latencyRecorder.recordWorkerProcessed(ingressTimestamp);
+                    });
             int stripeIndex = workerPool.getWorkerIndex(callId);
             backpressureMonitor.evaluateAndSignal(
                     callId,

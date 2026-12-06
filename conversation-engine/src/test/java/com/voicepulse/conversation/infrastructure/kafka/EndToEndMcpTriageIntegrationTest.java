@@ -37,6 +37,7 @@ import com.voicepulse.conversation.infrastructure.ai.LiveLlmConversationProcesso
 import com.voicepulse.conversation.infrastructure.ai.LlmPromptBuilder;
 import com.voicepulse.conversation.infrastructure.ai.LlmToolCallDispatcher;
 import com.voicepulse.conversation.infrastructure.ai.OpenAiCompatibleChatClient;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
 import com.voicepulse.conversation.infrastructure.kafka.producer.KafkaTicketIntentPublisher;
 import com.voicepulse.conversation.infrastructure.mcp.McpCrmClientAdapter;
 import com.voicepulse.conversation.infrastructure.mcp.McpRoutingClientAdapter;
@@ -524,7 +525,8 @@ class EndToEndMcpTriageIntegrationTest {
                         liveProcessor,
                         bargeInEvaluator,
                         callControlDispatcher,
-                        statePublisher);
+                        statePublisher,
+                        new NoOpSyntheticInferenceDelayPort());
 
         CallId callId = CallId.generate();
         Instant t0 = Instant.parse("2026-11-11T09:20:00Z");

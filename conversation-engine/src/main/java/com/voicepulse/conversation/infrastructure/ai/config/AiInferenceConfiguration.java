@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Fallback;
  * conversational inference.
  */
 @Configuration
-@EnableConfigurationProperties(AiInferenceProperties.class)
+@EnableConfigurationProperties({AiInferenceProperties.class, MockAiLatencyProperties.class})
 public class AiInferenceConfiguration {
 
     @Bean(destroyMethod = "close")

@@ -68,6 +68,10 @@ voicepulse:
       model: ${AI_MODEL:llama3.1}
       timeout: ${AI_TIMEOUT:5s}
       api-key: ${AI_API_KEY:}
+      mock:
+        min-latency: ${AI_MOCK_MIN_LATENCY:0ms}
+        max-latency: ${AI_MOCK_MAX_LATENCY:0ms}
+        trigger-on-vad-turn-boundary: ${AI_MOCK_TRIGGER_ON_VAD_TURN:false}
     tracing:
       enabled: ${OTEL_TRACING_ENABLED:true}
       audio-frame-sample-interval: ${OTEL_AUDIO_FRAME_SAMPLE_INTERVAL:50}

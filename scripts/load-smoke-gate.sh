@@ -21,6 +21,7 @@ LOAD_PORT="${LOAD_PORT:-8080}"
 LOAD_TLS="${LOAD_TLS:-false}"
 LOAD_PROFILE="${LOAD_PROFILE:-smoke}"
 LOAD_FRAME_INTERVAL_MS="${LOAD_FRAME_INTERVAL_MS:-20}"
+CONVERSATION_ACTUATOR_URL="${CONVERSATION_ACTUATOR_URL:-}"
 
 if [[ "$SELF_CONTAINED" == "true" ]]; then
     LOAD_AWAIT_ECHO="${LOAD_AWAIT_ECHO:-true}"
@@ -217,6 +218,47 @@ if [[ "$SELF_CONTAINED" == "true" ]]; then
         exit 1
     fi
     echo "✅ Netty PARANOID leak check passed (0 LEAK: entries)."
+fi
+
+print_quantiles() {
+    local prom_text="$1"
+    local metric_name="$2"
+    local extra_filter="$3"
+    python3 -c '
+import re, sys
+prom_text, metric, extra = sys.argv[1], sys.argv[2], sys.argv[3]
+vals = {}
+for line in prom_text.splitlines():
+    if line.startswith("#") or not line.startswith(metric):
+        continue
+    if extra and extra not in line:
+        continue
+    m = re.search(r"quantile=\"([^\"]+)\"", line)
+    if m:
+        vals[m.group(1)] = float(line.split()[-1]) * 1000.0
+if vals:
+    p50 = vals.get("0.5", float("nan"))
+    p95 = vals.get("0.95", float("nan"))
+    p99 = vals.get("0.99", float("nan"))
+    print(f"  {metric} ({extra or \"all\"}): p50={p50:.2f}ms p95={p95:.2f}ms p99={p99:.2f}ms")
+' "$prom_text" "$metric_name" "$extra_filter"
+}
+
+echo "=== Server-Side Prometheus Latency Percentiles ==="
+print_quantiles "$POST_PROM" "voicepulse_audio_publish_seconds" 'outcome="success"' || true
+
+if [[ -n "$CONVERSATION_ACTUATOR_URL" ]]; then
+    CONV_PROM="$(curl -fsS "${CONVERSATION_ACTUATOR_URL}/prometheus" || true)"
+    if [[ -n "$CONV_PROM" ]]; then
+        print_quantiles "$CONV_PROM" "voicepulse_audio_e2e_ingestion_seconds" 'stage="consumer_ack"' || true
+        print_quantiles "$CONV_PROM" "voicepulse_audio_e2e_ingestion_seconds" 'stage="worker_processed"' || true
+        MAX_Q_DEPTH="$(python3 -c '
+import sys
+vals = [float(l.split()[-1]) for l in sys.stdin if l.startswith("voicepulse_worker_pool_queue_depth")]
+print(f"{max(vals):.0f}" if vals else "0")
+' <<<"$CONV_PROM" || echo "0")"
+        echo "  voicepulse_worker_pool_queue_depth (max): ${MAX_Q_DEPTH}"
+    fi
 fi
 
 echo "✅ Load smoke gate passed."

@@ -6,6 +6,7 @@ import static org.instancio.Select.field;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,10 +22,12 @@ import com.voicepulse.conversation.domain.model.TicketSubmissionReceipt;
 import com.voicepulse.conversation.domain.ports.outbound.CustomerLookupPort;
 import com.voicepulse.conversation.domain.ports.outbound.DisruptionTicketPort;
 import com.voicepulse.conversation.domain.ports.outbound.OperatorRoutingPort;
+import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelayPort;
 import com.voicepulse.conversation.domain.ports.outbound.TicketIntentPublisherPort;
 import com.voicepulse.conversation.domain.service.SkillGroupRoutingPolicy;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
+import com.voicepulse.conversation.infrastructure.fallback.NoOpSyntheticInferenceDelayPort;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.DisruptionReason;
@@ -73,7 +76,11 @@ class MockLlmConversationProcessorTest {
                         operatorRoutingPort,
                         ticketIntentPublisherPort,
                         new SkillGroupRoutingPolicy());
-        processor = new MockLlmConversationProcessor(responseGenerator, triageCoordinator);
+        processor =
+                new MockLlmConversationProcessor(
+                        responseGenerator,
+                        triageCoordinator,
+                        new NoOpSyntheticInferenceDelayPort());
         callId = CallId.generate();
         now = Instant.now();
 
@@ -312,6 +319,19 @@ class MockLlmConversationProcessorTest {
         assertThat(result.targetState()).isInstanceOf(CallSessionState.Greeting.class);
         assertThat(result.responseText()).contains("Welcome to the Airline Disruption Hotline");
         assertThat(session.state()).isInstanceOf(CallSessionState.Greeting.class);
+    }
+
+    @Test
+    @DisplayName("Invokes SyntheticInferenceDelayPort.applySyntheticDelay on every processTurn")
+    void processTurn_invokesSyntheticDelayPort() {
+        SyntheticInferenceDelayPort delayPort = mock(SyntheticInferenceDelayPort.class);
+        MockLlmConversationProcessor delayedProcessor =
+                new MockLlmConversationProcessor(responseGenerator, triageCoordinator, delayPort);
+        ConversationSession session = ConversationSession.start(callId, now);
+
+        delayedProcessor.processTurn(session, "hello", now);
+
+        verify(delayPort).applySyntheticDelay();
     }
 
     @Test
