@@ -13,7 +13,6 @@ import com.voicepulse.shared.model.RebookingPreference;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -52,7 +51,6 @@ public class MockLlmConversationProcessor implements ConversationDialogProcessor
     private static final Pattern SPECIAL_ASSISTANCE_PATTERN =
             Pattern.compile(
                     "(?i)\\b(wheelchair|assistance|special assistance|disabled|elderly)\\b");
-    private static final Pattern EMBEDDED_6CHAR_PATTERN = Pattern.compile("\\b([A-Za-z0-9]{6})\\b");
 
     private final @NonNull ConversationResponseGenerator responseGenerator;
     private final @NonNull DisruptionTriageCoordinator triageCoordinator;
@@ -165,22 +163,7 @@ public class MockLlmConversationProcessor implements ConversationDialogProcessor
     }
 
     private Optional<Pnr> extractPnr(String utterance) {
-        Optional<Pnr> acousticParsed = AcousticPnrVerifier.tryParse(utterance);
-        if (acousticParsed.isPresent()) {
-            return acousticParsed;
-        }
-
-        Matcher matcher = EMBEDDED_6CHAR_PATTERN.matcher(utterance);
-        while (matcher.find()) {
-            String candidate = matcher.group(1);
-            try {
-                return Optional.of(AcousticPnrVerifier.validate(candidate));
-            } catch (IllegalArgumentException ignored) {
-                // Ignore non-PNR tokens and continue scanning
-            }
-        }
-
-        return Optional.empty();
+        return AcousticPnrVerifier.tryParse(utterance);
     }
 
     private static RebookingPreference resolvePreference(String utterance) {

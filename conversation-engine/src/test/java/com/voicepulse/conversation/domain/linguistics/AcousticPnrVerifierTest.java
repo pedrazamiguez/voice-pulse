@@ -163,6 +163,32 @@ class AcousticPnrVerifierTest {
         }
 
         @Test
+        void parsesConversationalGreetingWithSplitXray() {
+            Pnr pnr =
+                    AcousticPnrVerifier.parse(
+                            "Hello, my booking reference is Alpha 8 Foxtrot 9 X ray 2");
+            assertThat(pnr.value()).isEqualTo("A8F9X2");
+        }
+
+        @Test
+        void parsesConversationalLeadInWithUnlistedWordsAndSplitXray() {
+            Pnr pnr = AcousticPnrVerifier.parse("Actually, my number is Alpha 8 Foxtrot 9 X ray 2");
+            assertThat(pnr.value()).isEqualTo("A8F9X2");
+        }
+
+        @Test
+        void parsesEmbeddedAlphanumericPnrInCarrierPhrase() {
+            Pnr pnr = AcousticPnrVerifier.parse("My booking reference is A8F9X2");
+            assertThat(pnr.value()).isEqualTo("A8F9X2");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"Check my flight please", "My ticket was booked yesterday"})
+        void rejectsOrdinaryConversationalPhrasesWithSixLetterWords(String utterance) {
+            assertThat(AcousticPnrVerifier.tryParse(utterance)).isEmpty();
+        }
+
+        @Test
         void incompleteTranscriptThrowsInvalidPnrTranscriptionException() {
             assertThatThrownBy(() -> AcousticPnrVerifier.parse("Alpha Bravo Charlie"))
                     .isInstanceOf(InvalidPnrTranscriptionException.class)
