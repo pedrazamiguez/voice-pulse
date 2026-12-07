@@ -24,6 +24,7 @@ public final class CallerWebSocketEndpoint {
     private final Sinks.Many<WebSocketMessage> outboundSink;
     private final ReentrantLock emitLock = new ReentrantLock();
     private volatile boolean backpressurePaused;
+    private volatile boolean gracefullyClosing;
 
     public CallerWebSocketEndpoint(
             CallSessionId sessionId, WebSocketSession session, int outboundBufferCapacity) {
@@ -52,6 +53,37 @@ public final class CallerWebSocketEndpoint {
 
     public void setBackpressurePaused(boolean backpressurePaused) {
         this.backpressurePaused = backpressurePaused;
+    }
+
+    public boolean isGracefullyClosing() {
+        return gracefullyClosing;
+    }
+
+    /**
+     * Pauses inbound audio ingestion, purges stale queued outbound buffers, emits a final terminal
+     * WebSocket message, and completes the outbound sink without discarding the final frame.
+     *
+     * @param finalMessage terminal message to flush before closing the session
+     * @return Reactor sink emission status for the terminal message
+     */
+    public Sinks.EmitResult tryEmitFinalAndComplete(WebSocketMessage finalMessage) {
+        Objects.requireNonNull(finalMessage, "finalMessage cannot be null");
+        emitLock.lock();
+        try {
+            backpressurePaused = true;
+            gracefullyClosing = true;
+            WebSocketMessage queued;
+            while ((queued = outboundQueue.poll()) != null) {
+                NettyBufferReleaser.release(queued);
+            }
+            Sinks.EmitResult result = outboundSink.tryEmitNext(finalMessage);
+            if (result.isSuccess()) {
+                outboundSink.tryEmitComplete();
+            }
+            return result;
+        } finally {
+            emitLock.unlock();
+        }
     }
 
     /**

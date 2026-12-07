@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voicepulse.routing.RoutingHandoffApplication;
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.OperatorAvailabilityStatus;
 import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.OperatorPresence;
@@ -21,6 +22,7 @@ import com.voicepulse.routing.domain.ports.outbound.PriorityCallQueuePort;
 import com.voicepulse.routing.domain.ports.outbound.TicketPersistencePort;
 import com.voicepulse.routing.infrastructure.ws.dto.ClaimCallRequestDto;
 import com.voicepulse.routing.infrastructure.ws.dto.CompleteHandoffRequestDto;
+import com.voicepulse.routing.infrastructure.ws.dto.CompletedTicketDto;
 import com.voicepulse.routing.infrastructure.ws.dto.ConsoleBootstrapConfigDto;
 import com.voicepulse.routing.infrastructure.ws.dto.HandoffStateDto;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorAssignmentPayloadDto;
@@ -123,7 +125,13 @@ class OperatorConsoleWebIntegrationTest {
                 .expectStatus()
                 .isOk()
                 .expectBody(String.class)
-                .value(html -> assertThat(html).contains("VoicePulse Operator Console"));
+                .value(
+                        html ->
+                                assertThat(html)
+                                        .contains("VoicePulse Operator Console")
+                                        .contains("Recent Completed Tickets")
+                                        .contains("id=\"completed-table-body\"")
+                                        .contains("id=\"completed-detail-panel\""));
 
         webTestClient.get().uri("/console/style.css").exchange().expectStatus().isOk();
 
@@ -134,7 +142,11 @@ class OperatorConsoleWebIntegrationTest {
                 .expectStatus()
                 .isOk()
                 .expectBody(String.class)
-                .value(js -> assertThat(js).contains("/ws/operators/"));
+                .value(
+                        js ->
+                                assertThat(js)
+                                        .contains("/ws/operators/")
+                                        .contains("/api/operators/tickets/recent"));
 
         webTestClient
                 .get()
@@ -390,5 +402,48 @@ class OperatorConsoleWebIntegrationTest {
                                                                             .asText())
                                                             .isEqualTo("COMPLETED");
                                                 }));
+    }
+
+    @Test
+    @DisplayName("GET /api/operators/tickets/recent returns persisted completed tickets end-to-end")
+    void returnsRecentCompletedTicketsEndToEnd() {
+        TicketFormFilledEvent ticket = sampleTicket();
+        CompletedTicketSummary summary =
+                new CompletedTicketSummary(
+                        ticket.ticketId(),
+                        ticket.callId(),
+                        ticket.pnr(),
+                        ticket.passengerName(),
+                        ticket.originalFlightNumber(),
+                        ticket.disruptionReason(),
+                        ticket.rebookingPreference(),
+                        ticket.hotelRequired(),
+                        ticket.specialAssistance(),
+                        "HIGH",
+                        "Flight SW-204 canceled due to weather",
+                        SkillGroup.DISRUPTION_DESK_GOLD.name(),
+                        OperatorId.fromString(OPERATOR_RAW_ID),
+                        "Rebooked passenger onto SW-210",
+                        NOW.minusSeconds(180),
+                        NOW);
+        when(ticketPersistencePort.findRecentCompletedTickets(20)).thenReturn(List.of(summary));
+
+        webTestClient
+                .get()
+                .uri("/api/operators/tickets/recent?limit=20")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBodyList(CompletedTicketDto.class)
+                .value(
+                        list -> {
+                            assertThat(list).hasSize(1);
+                            CompletedTicketDto dto = list.getFirst();
+                            assertThat(dto.callId()).isEqualTo(ticket.callId().toString());
+                            assertThat(dto.pnr()).isEqualTo("KL9MX4");
+                            assertThat(dto.completedByOperatorId()).isEqualTo(OPERATOR_RAW_ID);
+                            assertThat(dto.resolutionNotes())
+                                    .isEqualTo("Rebooked passenger onto SW-210");
+                        });
     }
 }

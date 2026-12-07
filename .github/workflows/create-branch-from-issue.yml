@@ -21,6 +21,7 @@ jobs:
       branch_name: ${{ steps.branch-meta.outputs.branch_name }}
       base_branch: ${{ steps.branch-meta.outputs.base_branch }}
       is_release: ${{ steps.branch-meta.outputs.is_release }}
+      is_hotfix: ${{ steps.branch-meta.outputs.is_hotfix }}
       is_created: ${{ steps.branch-meta.outputs.is_created }}
     steps:
       - name: Calculate Branch Metadata & Provision Ref
@@ -43,6 +44,7 @@ jobs:
             let prefix = '';
             let baseBranch = 'develop';
             let isRelease = false;
+            let isHotfix = false;
 
             // Prioritized label matching
             if (labelNames.includes('release')) {
@@ -54,6 +56,7 @@ jobs:
               targetLabel = 'hotfix';
               prefix = 'hotfix/';
               baseBranch = 'main';
+              isHotfix = true;
             } else if (labelNames.includes('bug')) {
               targetLabel = 'bug';
               prefix = 'bugfix/';
@@ -103,6 +106,7 @@ jobs:
             core.setOutput('branch_name', branchName);
             core.setOutput('base_branch', baseBranch);
             core.setOutput('is_release', isRelease ? 'true' : 'false');
+            core.setOutput('is_hotfix', isHotfix ? 'true' : 'false');
 
             const owner = context.repo.owner;
             const repo = context.repo.repo;
@@ -247,3 +251,46 @@ jobs:
               issue_number: issueNumber,
               body: `📋 Automated Release PR [#${pr.data.number}](${pr.data.html_url}) opened targeting \`main\`.`
             });
+
+      - name: Checkout Hotfix Branch
+        if: steps.branch-meta.outputs.is_hotfix == 'true' && steps.branch-meta.outputs.is_created == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.branch-meta.outputs.branch_name }}
+          fetch-depth: 0
+          token: ${{ secrets.PAT_TOKEN || secrets.AUTOMATION_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Set up JDK 21 for Hotfix
+        if: steps.branch-meta.outputs.is_hotfix == 'true' && steps.branch-meta.outputs.is_created == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Set up Node.js for Hotfix
+        if: steps.branch-meta.outputs.is_hotfix == 'true' && steps.branch-meta.outputs.is_created == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Bump Hotfix Patch Version if Tag Exists
+        if: steps.branch-meta.outputs.is_hotfix == 'true' && steps.branch-meta.outputs.is_created == 'true'
+        run: |
+          CURRENT_VERSION=$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout)
+          echo "Current pom.xml version on hotfix branch: $CURRENT_VERSION"
+          if git rev-parse -q --verify "refs/tags/v${CURRENT_VERSION}" >/dev/null; then
+            NEXT_VERSION=$(CURRENT_VERSION="$CURRENT_VERSION" node -e '
+              const { computeNextVersion } = require("./.github/scripts/release-utils.js");
+              const { releaseVersion } = computeNextVersion(process.env.CURRENT_VERSION, { isHotfix: true });
+              process.stdout.write(releaseVersion);
+            ')
+            echo "Tag v${CURRENT_VERSION} already exists; bumping hotfix version to ${NEXT_VERSION}."
+            ./mvnw versions:set -DnewVersion="${NEXT_VERSION}" -DgenerateBackupPoms=false
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "chore(hotfix): bump version to ${NEXT_VERSION}"
+            git push origin ${{ steps.branch-meta.outputs.branch_name }}
+          else
+            echo "Tag v${CURRENT_VERSION} does not exist yet; keeping pom.xml at ${CURRENT_VERSION}."
+          fi

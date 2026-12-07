@@ -87,6 +87,7 @@ class SoftphoneWebConfigurationTest {
                                 assertThat(body)
                                         .contains("VoicePulse Softphone")
                                         .contains("id=\"call-state-badge\"")
+                                        .contains("id=\"completion-banner\"")
                                         .contains("id=\"live-captions\"")
                                         .contains("id=\"btn-clear-captions\""));
     }
@@ -125,7 +126,8 @@ class SoftphoneWebConfigurationTest {
                                         .contains("CALL_STATE")
                                         .contains("BOT_TRANSCRIPT")
                                         .contains("USER_TRANSCRIPT")
-                                        .contains("HANDOFF_CONNECTED"));
+                                        .contains("HANDOFF_CONNECTED")
+                                        .contains("HANDOFF_COMPLETED"));
     }
 
     @Test

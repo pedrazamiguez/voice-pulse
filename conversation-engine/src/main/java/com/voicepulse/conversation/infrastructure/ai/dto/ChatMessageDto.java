@@ -36,6 +36,10 @@ public record ChatMessageDto(
         return new ChatMessageDto("user", content, null, null, null);
     }
 
+    public static ChatMessageDto assistant(String content) {
+        return new ChatMessageDto("assistant", content, null, null, null);
+    }
+
     public static ChatMessageDto assistantToolCalls(
             String content, List<ChatToolCallDto> toolCalls) {
         return new ChatMessageDto("assistant", content, toolCalls, null, null);

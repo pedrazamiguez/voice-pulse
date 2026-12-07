@@ -109,6 +109,76 @@
                         </table>
                     </div>
                 </section>
+
+                <section class="card" aria-labelledby="completed-tickets-title">
+                    <div class="card-header">
+                        <h2 id="completed-tickets-title" class="section-title">Recent Completed Tickets</h2>
+                        <div class="queue-actions">
+                            <span id="completed-tickets-count" class="muted-text">0 completed</span>
+                            <button type="button" id="btn-refresh-completed" class="btn btn-sm btn-secondary">Refresh</button>
+                        </div>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table class="queue-table">
+                            <thead>
+                                <tr>
+                                    <th>Completed</th>
+                                    <th>PNR</th>
+                                    <th>Passenger</th>
+                                    <th>Flight</th>
+                                    <th>Operator</th>
+                                    <th>Resolution Notes</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="completed-table-body">
+                                <tr>
+                                    <td colspan="7" class="empty-cell">No completed disruption tickets yet.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div id="completed-detail-panel" class="completed-detail-panel hidden">
+                        <div class="card-header">
+                            <h3 class="section-subtitle">Completed Ticket Inspector</h3>
+                            <button type="button" id="btn-close-completed-detail" class="btn btn-sm btn-secondary">Close</button>
+                        </div>
+                        <div class="ticket-grid">
+                            <div class="ticket-field">
+                                <span class="field-label">Passenger / PNR</span>
+                                <span id="completed-detail-passenger" class="field-value">-</span>
+                            </div>
+                            <div class="ticket-field">
+                                <span class="field-label">Flight / Skill</span>
+                                <span id="completed-detail-flight" class="field-value mono">-</span>
+                            </div>
+                            <div class="ticket-field">
+                                <span class="field-label">Completed By</span>
+                                <span id="completed-detail-operator" class="field-value mono">-</span>
+                            </div>
+                            <div class="ticket-field">
+                                <span class="field-label">Completed At</span>
+                                <span id="completed-detail-timestamp" class="field-value mono">-</span>
+                            </div>
+                            <div class="ticket-field ticket-field-wide">
+                                <span class="field-label">Resolution Notes</span>
+                                <p id="completed-detail-notes" class="ticket-summary">-</p>
+                            </div>
+                            <div class="ticket-field ticket-field-wide">
+                                <span class="field-label">AI Triage Summary</span>
+                                <p id="completed-detail-summary" class="ticket-summary">-</p>
+                            </div>
+                        </div>
+                        <div class="completed-transcript-wrapper">
+                            <span class="field-label">AI Triage Transcript</span>
+                            <div id="completed-detail-transcript" class="transcript-panel">
+                                <div class="empty-state">Select a completed ticket to inspect its triage transcript.</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
             </div>
 
             <!-- Right Column: Ticket, Transcript, Audio Bridge -->

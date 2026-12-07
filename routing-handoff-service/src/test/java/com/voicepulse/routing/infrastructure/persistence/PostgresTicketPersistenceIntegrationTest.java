@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.instancio.Select.field;
 
 import com.voicepulse.routing.RoutingHandoffApplication;
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
@@ -410,5 +411,89 @@ class PostgresTicketPersistenceIntegrationTest {
         persistencePort.updateTicketStatus(missingTicketId, "COMPLETED", CREATED_AT);
 
         assertThat(disruptionTicketRepository.findById(missingTicketId.toString())).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+            "Should list recent COMPLETED tickets ordered most-recent-first with operator notes")
+    void shouldFindRecentCompletedTicketsOrderedMostRecentFirst() {
+        Instant base = Instant.parse("2026-12-07T10:00:00Z");
+
+        // Queued ticket (must be excluded)
+        CallId queuedCallId = CallId.generate();
+        TicketFormFilledEvent queuedEvent = sampleEvent(queuedCallId, Map.of(), base);
+        persistencePort.saveTicket(
+                queuedEvent,
+                SkillGroup.DISRUPTION_DESK_STANDARD,
+                new HandoffLifecycleState.Queued(
+                        queuedCallId,
+                        queuedEvent.ticketId(),
+                        SkillGroup.DISRUPTION_DESK_STANDARD,
+                        1,
+                        base));
+
+        // Older completed ticket
+        CallId olderCallId = CallId.generate();
+        TicketFormFilledEvent olderEvent = sampleEvent(olderCallId, Map.of(), base.plusSeconds(10));
+        persistencePort.saveTicket(
+                olderEvent,
+                SkillGroup.DISRUPTION_DESK_GOLD,
+                new HandoffLifecycleState.Queued(
+                        olderCallId,
+                        olderEvent.ticketId(),
+                        SkillGroup.DISRUPTION_DESK_GOLD,
+                        1,
+                        base.plusSeconds(10)));
+        Instant olderCompletedAt = base.plusSeconds(60);
+        persistencePort.updateTicketStatus(olderEvent.ticketId(), "COMPLETED", olderCompletedAt);
+        persistencePort.recordHandoffAuditLog(
+                olderCallId,
+                "HANDOFF_COMPLETED",
+                "ASSIGNED",
+                "COMPLETED",
+                OperatorId.fromString("op-older"),
+                Map.of("resolutionNotes", "Older resolution"),
+                olderCompletedAt);
+
+        // Newer completed ticket
+        CallId newerCallId = CallId.generate();
+        TicketFormFilledEvent newerEvent = sampleEvent(newerCallId, Map.of(), base.plusSeconds(20));
+        persistencePort.saveTicket(
+                newerEvent,
+                SkillGroup.DISRUPTION_DESK_GOLD,
+                new HandoffLifecycleState.Queued(
+                        newerCallId,
+                        newerEvent.ticketId(),
+                        SkillGroup.DISRUPTION_DESK_GOLD,
+                        1,
+                        base.plusSeconds(20)));
+        Instant newerCompletedAt = base.plusSeconds(120);
+        persistencePort.updateTicketStatus(newerEvent.ticketId(), "COMPLETED", newerCompletedAt);
+        persistencePort.recordHandoffAuditLog(
+                newerCallId,
+                "HANDOFF_COMPLETED",
+                "ASSIGNED",
+                "COMPLETED",
+                OperatorId.fromString("op-newer"),
+                Map.of("resolutionNotes", "Newer resolution"),
+                newerCompletedAt);
+
+        List<CompletedTicketSummary> recent = persistencePort.findRecentCompletedTickets(10);
+
+        assertThat(recent)
+                .extracting(CompletedTicketSummary::callId)
+                .containsSubsequence(newerCallId, olderCallId)
+                .doesNotContain(queuedCallId);
+
+        CompletedTicketSummary newerSummary =
+                recent.stream()
+                        .filter(item -> newerCallId.equals(item.callId()))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(newerSummary.completedByOperatorId())
+                .isEqualTo(OperatorId.fromString("op-newer"));
+        assertThat(newerSummary.resolutionNotes()).isEqualTo("Newer resolution");
+        assertThat(newerSummary.skillGroup()).isEqualTo("DISRUPTION_DESK_GOLD");
+        assertThat(newerSummary.completedAt()).isEqualTo(newerCompletedAt);
     }
 }

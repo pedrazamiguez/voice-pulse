@@ -17,8 +17,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.voicepulse.conversation.application.dialog.ConversationResponseGenerator;
 import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.domain.linguistics.TurnBrevityValidator;
@@ -38,6 +40,8 @@ import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.infrastructure.ai.config.AiInferenceProperties;
 import com.voicepulse.conversation.infrastructure.ai.config.AiProcessingMode;
+import com.voicepulse.conversation.infrastructure.ai.dto.ChatCompletionRequest;
+import com.voicepulse.conversation.infrastructure.ai.dto.ChatMessageDto;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.infrastructure.kafka.serializer.KafkaJsonCodecProvider;
 import com.voicepulse.shared.infrastructure.tracing.HttpClientTracingSupport;
@@ -49,6 +53,7 @@ import com.voicepulse.shared.model.RebookingPreference;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -474,6 +479,116 @@ class LiveLlmConversationProcessorWireMockTest {
         DialogTurnResult timeoutResult = processor.processTurn(session, "Hello?", now);
         assertThat(timeoutResult.responseText()).contains("Connecting you to an agent now");
         assertThat(TurnBrevityValidator.isValid(timeoutResult.responseText())).isTrue();
+    }
+
+    @Test
+    @DisplayName(
+            "Serializes prior session transcript turns in /v1/chat/completions payload without"
+                    + " duplicating current caller utterance")
+    void processTurn_withTranscriptHistory_serializesMultiTurnPayloadWithoutDuplication()
+            throws JsonProcessingException {
+        wireMockServer.stubFor(
+                post(urlEqualTo("/v1/chat/completions"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+{
+  "id": "chatcmpl-history",
+  "choices": [{
+    "index": 0,
+    "message": {
+      "role": "assistant",
+      "content": "I heard Alpha-8-Foxtrot-9-Xray-2. Is that correct?"
+    },
+    "finish_reason": "stop"
+  }]
+}
+""")));
+
+        ConversationSession session = ConversationSession.start(callId, now);
+        session.greet(now);
+        session.recordBotUtterance(
+                "Welcome to SkyWay Airlines. Please share your PNR.", now.plusSeconds(1));
+        session.recordCallerUtterance("Check my flight please", now.plusSeconds(2));
+        session.recordBotUtterance(
+                "Please state your six-character booking reference.", now.plusSeconds(3));
+        String currentUtterance = "Hello, my booking reference is Alpha 8 Foxtrot 9 X ray 2";
+        session.recordCallerUtterance(currentUtterance, now.plusSeconds(4));
+
+        DialogTurnResult result =
+                processor.processTurn(session, currentUtterance, now.plusSeconds(4));
+
+        assertThat(result.targetState())
+                .isInstanceOf(CallSessionState.AwaitingBookingConfirmation.class);
+        CallSessionState.AwaitingBookingConfirmation awaiting =
+                (CallSessionState.AwaitingBookingConfirmation) result.targetState();
+        assertThat(awaiting.transcribedPnr()).isEqualTo("A8F9X2");
+
+        List<LoggedRequest> requests =
+                wireMockServer.findAll(postRequestedFor(urlEqualTo("/v1/chat/completions")));
+        assertThat(requests).hasSize(1);
+        ChatCompletionRequest captured =
+                objectMapper.readValue(
+                        requests.getFirst().getBodyAsString(), ChatCompletionRequest.class);
+
+        assertThat(captured.messages())
+                .extracting(ChatMessageDto::role)
+                .containsExactly("system", "assistant", "user", "assistant", "user");
+        assertThat(captured.messages().get(1).content())
+                .isEqualTo("Welcome to SkyWay Airlines. Please share your PNR.");
+        assertThat(captured.messages().get(2).content()).isEqualTo("Check my flight please");
+        assertThat(captured.messages().get(3).content())
+                .isEqualTo("Please state your six-character booking reference.");
+        assertThat(captured.messages().get(4).content()).isEqualTo(currentUtterance);
+    }
+
+    @Test
+    @DisplayName(
+            "Pre-lookup state stays CollectingPassengerDetails on ordinary 6-letter English"
+                    + " words and advances on spoken carrier PNR")
+    void processTurn_preLookupState_rejectsEnglishWordsAndAcceptsSpokenCarrierPhrase() {
+        wireMockServer.stubFor(
+                post(urlEqualTo("/v1/chat/completions"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+{
+  "id": "chatcmpl-prelookup",
+  "choices": [{
+    "index": 0,
+    "message": {
+      "role": "assistant",
+      "content": "Please provide your six-character booking reference."
+    },
+    "finish_reason": "stop"
+  }]
+}
+""")));
+
+        ConversationSession session = ConversationSession.start(callId, now);
+        session.greet(now);
+
+        DialogTurnResult firstResult =
+                processor.processTurn(session, "Check my flight please", now.plusSeconds(1));
+        assertThat(firstResult.targetState())
+                .isInstanceOf(CallSessionState.CollectingPassengerDetails.class);
+
+        DialogTurnResult secondResult =
+                processor.processTurn(
+                        session,
+                        "Hello, my booking reference is Alpha 8 Foxtrot 9 X ray 2",
+                        now.plusSeconds(2));
+        assertThat(secondResult.targetState())
+                .isInstanceOf(CallSessionState.AwaitingBookingConfirmation.class);
+        CallSessionState.AwaitingBookingConfirmation awaiting =
+                (CallSessionState.AwaitingBookingConfirmation) secondResult.targetState();
+        assertThat(awaiting.transcribedPnr()).isEqualTo("A8F9X2");
     }
 
     private LiveLlmConversationProcessor createProcessor(

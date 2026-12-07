@@ -11,6 +11,7 @@ import com.voicepulse.routing.infrastructure.kafka.config.RoutingKafkaProperties
 import com.voicepulse.routing.infrastructure.kafka.config.RoutingKafkaTopicProperties;
 import com.voicepulse.routing.infrastructure.kafka.config.RoutingTopicSpec;
 import com.voicepulse.shared.event.CallControlEnvelope;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.model.CallId;
 import java.time.Duration;
@@ -131,5 +132,33 @@ class KafkaAudioRerouteSignalAdapterTest {
         assertThatThrownBy(() -> adapter.sendRerouteSignal(signal))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(callId.toString());
+    }
+
+    @Test
+    @DisplayName(
+            "Should publish HANDOFF_COMPLETED CallTelemetrySignal strictly keyed by"
+                    + " callId.toString()")
+    void shouldPublishHandoffCompletedSignalKeyedByCallId() {
+        CallId callId = CallId.generate();
+        CallTelemetrySignal signal =
+                CallTelemetrySignal.handoffCompleted(
+                        callId, 7L, NOW, "op-alex-1", "Rebooked SW-210");
+        ProducerRecord<String, CallControlEnvelope> metadataRecord =
+                new ProducerRecord<>(CONTROL_TOPIC, callId.toString(), signal);
+        RecordMetadata metadata =
+                new RecordMetadata(new TopicPartition(CONTROL_TOPIC, 2), 0L, 19, 0L, 0, 0);
+        SendResult<String, CallControlEnvelope> sendResult =
+                new SendResult<>(metadataRecord, metadata);
+
+        when(kafkaTemplate.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.completedFuture(sendResult));
+
+        adapter.sendHandoffCompletedSignal(signal);
+
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        ProducerRecord<String, CallControlEnvelope> sentRecord = recordCaptor.getValue();
+        assertThat(sentRecord.topic()).isEqualTo(CONTROL_TOPIC);
+        assertThat(sentRecord.key()).isEqualTo(callId.toString());
+        assertThat(sentRecord.value()).isEqualTo(signal);
     }
 }

@@ -9,7 +9,10 @@ import static org.mockito.Mockito.verify;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
+import com.voicepulse.gateway.infrastructure.kafka.consumer.CallControlSignalingConsumer;
 import com.voicepulse.gateway.infrastructure.ws.CallBridgeRegistry;
+import com.voicepulse.shared.event.CallControlEnvelope;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallSessionId;
 import java.net.URI;
@@ -20,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +54,8 @@ class OperatorAudioBridgeIntegrationTest {
     @Autowired private SessionRegistryPort sessionRegistry;
 
     @Autowired private CallBridgeRegistry callBridgeRegistry;
+
+    @Autowired private CallControlSignalingConsumer callControlSignalingConsumer;
 
     @MockitoSpyBean private AudioFramePublisherPort audioFramePublisherPort;
 
@@ -330,6 +336,139 @@ class OperatorAudioBridgeIntegrationTest {
         // 6. Verify bridge teardown when caller hangs up
         callerStop.tryEmitEmpty();
         callerDone.get(5, TimeUnit.SECONDS);
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () ->
+                                assertThat(callBridgeRegistry.getAssignedOperatorId(callId))
+                                        .isEmpty());
+    }
+
+    @Test
+    @DisplayName(
+            "delivers HANDOFF_COMPLETED frame, closes caller WebSocket with 1000, and tears down"
+                    + " operator bridge with zero ByteBuf leaks")
+    void handoffCompletedClosesCallerWebSocketAndTearsDownBridgeCleanly() throws Exception {
+        CallSessionId callId = CallSessionId.generate();
+        String operatorId = "op-complete-1";
+
+        Sinks.Many<byte[]> callerOutbound = Sinks.many().unicast().onBackpressureBuffer();
+        Sinks.One<Void> callerStop = Sinks.one();
+        List<String> callerControlMessages = new CopyOnWriteArrayList<>();
+        CompletableFuture<CloseStatus> callerCloseStatus = new CompletableFuture<>();
+
+        CompletableFuture<Void> callerDone =
+                webSocketClient
+                        .execute(
+                                callerUri(callId),
+                                session -> {
+                                    Mono<Void> send =
+                                            session.send(
+                                                    callerOutbound
+                                                            .asFlux()
+                                                            .takeUntilOther(callerStop.asMono())
+                                                            .map(
+                                                                    bytes ->
+                                                                            session.binaryMessage(
+                                                                                    f ->
+                                                                                            f.wrap(
+                                                                                                    bytes))));
+                                    Mono<Void> receive =
+                                            session.receive()
+                                                    .doOnNext(
+                                                            msg -> {
+                                                                if (msg.getType()
+                                                                        == WebSocketMessage.Type
+                                                                                .TEXT) {
+                                                                    callerControlMessages.add(
+                                                                            msg.getPayloadAsText());
+                                                                } else {
+                                                                    DataBuffer buf =
+                                                                            msg.getPayload();
+                                                                    buf.read(
+                                                                            new byte
+                                                                                    [buf
+                                                                                            .readableByteCount()]);
+                                                                }
+                                                            })
+                                                    .then();
+                                    Mono<Void> closeMonitor =
+                                            session.closeStatus()
+                                                    .doOnNext(callerCloseStatus::complete)
+                                                    .then();
+                                    return Mono.when(send, receive, closeMonitor);
+                                })
+                        .toFuture();
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(sessionRegistry.findById(callId)).isPresent());
+
+        String endpoint = "/ws/operators/" + operatorId + "/calls/" + callId + "/audio";
+        bridgeOperatorAudioUseCase.activateBridge(callId, operatorId, endpoint, Instant.now());
+
+        Sinks.Many<byte[]> operatorOutbound = Sinks.many().unicast().onBackpressureBuffer();
+        Sinks.One<Void> operatorStop = Sinks.one();
+        CompletableFuture<Void> operatorDone =
+                webSocketClient
+                        .execute(
+                                operatorUri(operatorId, callId),
+                                session ->
+                                        Mono.when(
+                                                session.send(
+                                                        operatorOutbound
+                                                                .asFlux()
+                                                                .takeUntilOther(
+                                                                        operatorStop.asMono())
+                                                                .map(
+                                                                        bytes ->
+                                                                                session
+                                                                                        .binaryMessage(
+                                                                                                f ->
+                                                                                                        f
+                                                                                                                .wrap(
+                                                                                                                        bytes)))),
+                                                session.receive().then()))
+                        .toFuture();
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () ->
+                                assertThat(callBridgeRegistry.getConnectedSession(callId))
+                                        .isPresent());
+
+        CallTelemetrySignal completedSignal =
+                CallTelemetrySignal.handoffCompleted(
+                        callId.toCallId(),
+                        99L,
+                        Instant.now(),
+                        operatorId,
+                        "Rebooked on SW-210 + hotel voucher issued");
+        callControlSignalingConsumer.onCallControlRecord(
+                new ConsumerRecord<String, CallControlEnvelope>(
+                        "telephony.calls.control", 0, 1L, callId.toString(), completedSignal));
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () ->
+                                assertThat(callerControlMessages)
+                                        .anyMatch(
+                                                msg ->
+                                                        msg.contains(
+                                                                        "\"type\":\"HANDOFF_COMPLETED\"")
+                                                                && msg.contains(
+                                                                        "\"state\":\"COMPLETED\"")
+                                                                && msg.contains(
+                                                                        "Rebooked on SW-210 + hotel"
+                                                                                + " voucher"
+                                                                                + " issued")));
+
+        CloseStatus closeStatus = callerCloseStatus.get(5, TimeUnit.SECONDS);
+        assertThat(closeStatus.getCode()).isEqualTo(1000);
+
+        callerStop.tryEmitEmpty();
+        operatorStop.tryEmitEmpty();
+        callerDone.get(5, TimeUnit.SECONDS);
+        operatorDone.get(5, TimeUnit.SECONDS);
 
         await().atMost(Duration.ofSeconds(5))
                 .untilAsserted(

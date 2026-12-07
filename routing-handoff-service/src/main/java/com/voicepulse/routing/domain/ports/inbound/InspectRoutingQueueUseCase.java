@@ -1,5 +1,6 @@
 package com.voicepulse.routing.domain.ports.inbound;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.QueuedTicketItem;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
@@ -52,4 +53,12 @@ public interface InspectRoutingQueueUseCase {
      * @return ticket event payload if found
      */
     Optional<TicketFormFilledEvent> findTicketByCallId(CallId callId);
+
+    /**
+     * Lists recently completed disruption tickets ordered most-recently-completed first.
+     *
+     * @param limit positive maximum number of completed tickets to return
+     * @return immutable ordered list of completed ticket summaries
+     */
+    List<CompletedTicketSummary> listRecentCompletedTickets(int limit);
 }

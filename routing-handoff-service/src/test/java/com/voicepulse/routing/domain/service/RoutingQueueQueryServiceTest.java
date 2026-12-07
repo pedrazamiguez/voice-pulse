@@ -7,6 +7,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
+import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.QueuedTicketItem;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.domain.ports.outbound.PriorityCallQueuePort;
@@ -160,5 +162,39 @@ class RoutingQueueQueryServiceTest {
         assertThat(found).contains(event);
         verify(ticketPersistencePort).findTicketByCallId(callId);
         verifyNoInteractions(priorityCallQueuePort);
+    }
+
+    @Test
+    @DisplayName(
+            "Lists recent completed tickets with positive-limit validation and immutable list copy")
+    void listsRecentCompletedTickets() {
+        CompletedTicketSummary summary =
+                Instancio.of(CompletedTicketSummary.class)
+                        .set(field(CompletedTicketSummary::pnr), new Pnr("A8F9X2"))
+                        .set(
+                                field(CompletedTicketSummary::originalFlightNumber),
+                                new FlightNumber("SW-104"))
+                        .set(
+                                field(CompletedTicketSummary::completedByOperatorId),
+                                OperatorId.fromString("op-alex-1"))
+                        .set(field(CompletedTicketSummary::createdAt), T1)
+                        .set(field(CompletedTicketSummary::completedAt), T2)
+                        .create();
+        when(ticketPersistencePort.findRecentCompletedTickets(10)).thenReturn(List.of(summary));
+
+        List<CompletedTicketSummary> results = queryService.listRecentCompletedTickets(10);
+
+        assertThat(results).containsExactly(summary);
+        assertThatThrownBy(() -> results.add(summary))
+                .isInstanceOf(UnsupportedOperationException.class);
+        verify(ticketPersistencePort).findRecentCompletedTickets(10);
+        verifyNoInteractions(priorityCallQueuePort);
+
+        assertThatThrownBy(() -> queryService.listRecentCompletedTickets(0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("limit must be positive");
+        assertThatThrownBy(() -> queryService.listRecentCompletedTickets(-5))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("limit must be positive");
     }
 }

@@ -295,6 +295,22 @@ class CallControlEnvelopeTest {
         assertThat(handoffSignal.speaker()).isEqualTo("op-42");
         assertThat(handoffSignal.text()).isEqualTo("Connected to operator op-42");
 
+        CallTelemetrySignal completedSignal =
+                CallTelemetrySignal.handoffCompleted(
+                        CALL_ID, 5L, NOW, " op-42 ", "  Rebooked on SW-210  ");
+        assertThat(completedSignal.telemetryType()).isEqualTo(CallTelemetryType.HANDOFF_COMPLETED);
+        assertThat(completedSignal.state()).isEqualTo("COMPLETED");
+        assertThat(completedSignal.speaker()).isEqualTo("op-42");
+        assertThat(completedSignal.text()).isEqualTo("Rebooked on SW-210");
+
+        CallTelemetrySignal completedDefaultText =
+                CallTelemetrySignal.handoffCompleted(CALL_ID, 6L, NOW, "op-42", "   ");
+        assertThat(completedDefaultText.telemetryType())
+                .isEqualTo(CallTelemetryType.HANDOFF_COMPLETED);
+        assertThat(completedDefaultText.state()).isEqualTo("COMPLETED");
+        assertThat(completedDefaultText.speaker()).isEqualTo("op-42");
+        assertThat(completedDefaultText.text()).isEqualTo("Operator handoff completed");
+
         assertThatThrownBy(() -> CallTelemetrySignal.callState(CALL_ID, 1L, NOW, "  "))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> CallTelemetrySignal.botTranscript(CALL_ID, 2L, NOW, ""))
@@ -302,6 +318,12 @@ class CallControlEnvelopeTest {
         assertThatThrownBy(() -> CallTelemetrySignal.userTranscript(CALL_ID, 3L, NOW, null))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> CallTelemetrySignal.handoffConnected(CALL_ID, 4L, NOW, " "))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(
+                        () -> CallTelemetrySignal.handoffCompleted(CALL_ID, 5L, NOW, "  ", "Notes"))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(
+                        () -> CallTelemetrySignal.handoffCompleted(CALL_ID, 5L, NOW, null, "Notes"))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> CallTelemetrySignal.callState(CALL_ID, -1L, NOW, "GREETING"))
                 .isInstanceOf(IllegalArgumentException.class)

@@ -20,6 +20,9 @@ docker compose -f docker-compose.multinode.yml config --quiet || log_fail "docke
 docker compose -f docker-compose.demo.yml config --quiet || log_fail "docker-compose.demo.yml (default/mock/cloud) validation failed"
 docker compose -f docker-compose.demo.yml --profile hybrid config --quiet || log_fail "docker-compose.demo.yml (--profile hybrid) validation failed"
 docker compose -f docker-compose.demo.yml --profile local-ai config --quiet || log_fail "docker-compose.demo.yml (--profile local-ai) validation failed"
+docker compose -f docker-compose.demo.yml --profile observability config --quiet || log_fail "docker-compose.demo.yml (--profile observability) validation failed"
+docker compose -f docker-compose.demo.yml --profile local-ai --profile observability config --quiet || log_fail "docker-compose.demo.yml (--profile local-ai --profile observability) validation failed"
+docker compose -f docker-compose.demo.yml --profile hybrid --profile observability config --quiet || log_fail "docker-compose.demo.yml (--profile hybrid --profile observability) validation failed"
 log_success "Docker Compose configurations are valid"
 
 log_info "Validating Prometheus configuration and alert rules via promtool..."

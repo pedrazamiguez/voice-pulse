@@ -15,12 +15,13 @@ class VoicePulseSoftphone {
         this.analyserNode = null;
         this.vuAnimId = null;
         this.silentGainNode = null;
-        this.pendingTimestamps = [];
+        this.pingIntervalId = null;
 
         this.callStartTime = null;
         this.callTimerId = null;
         this.isMuted = false;
         this.isConnected = false;
+        this.terminalState = null;
         this.nextPlaybackTime = 0;
         this.scheduledSources = [];
 
@@ -42,6 +43,9 @@ class VoicePulseSoftphone {
             btnMuteLabel: document.getElementById('btn-mute-label'),
             connectionBadge: document.getElementById('connection-badge'),
             callStateBadge: document.getElementById('call-state-badge'),
+            completionBanner: document.getElementById('completion-banner'),
+            completionBannerTitle: document.getElementById('completion-banner-title'),
+            completionBannerNotes: document.getElementById('completion-banner-notes'),
             vuBar: document.getElementById('vu-meter-bar'),
             vuValue: document.getElementById('vu-level-value'),
             metricDuration: document.getElementById('metric-duration'),
@@ -144,6 +148,8 @@ class VoicePulseSoftphone {
             return;
         }
 
+        this.terminalState = null;
+        this.hideCompletionBanner();
         this.setConnectionState('CONNECTING');
         this.log(`Initiating call session ${callId}...`, 'info');
 
@@ -213,6 +219,7 @@ class VoicePulseSoftphone {
                 this.setCallTurnState('CONNECTED');
                 this.startDurationTimer();
                 this.startVuMeter();
+                this.startPingProbe();
                 this.log(`WebSocket connected! Real-time audio streaming active.`, 'success');
             };
 
@@ -234,14 +241,9 @@ class VoicePulseSoftphone {
             };
 
             // 5. Worklet Outbound PCM Audio Streaming
-            this.pendingTimestamps = [];
             this.workletNode.port.onmessage = (event) => {
                 if (event.data && event.data.type === 'pcm' && this.isConnected && this.ws && this.ws.readyState === WebSocket.OPEN) {
                     const chunkBuffer = event.data.buffer;
-                    this.pendingTimestamps.push(performance.now());
-                    if (this.pendingTimestamps.length > 500) {
-                        this.pendingTimestamps.shift();
-                    }
                     this.ws.send(chunkBuffer);
                     this.metrics.packetsSent++;
                     this.metrics.bytesSent += chunkBuffer.byteLength;
@@ -258,11 +260,6 @@ class VoicePulseSoftphone {
     handleInboundAudio(arrayBuffer) {
         this.metrics.packetsRecv++;
         this.metrics.bytesRecv += arrayBuffer.byteLength;
-        if (this.pendingTimestamps && this.pendingTimestamps.length > 0) {
-            const sendTime = this.pendingTimestamps.shift();
-            const rtt = Math.round(performance.now() - sendTime);
-            this.metrics.latencyMs = rtt;
-        }
         this.updateTelemetryDom();
 
         if (!arrayBuffer || arrayBuffer.byteLength < 2) {
@@ -340,6 +337,27 @@ class VoicePulseSoftphone {
                     this.log(handoffText, 'success');
                     break;
                 }
+                case 'HANDOFF_COMPLETED': {
+                    const completedState = msg.state || 'COMPLETED';
+                    const completedNotes = msg.text || 'Operator handoff completed.';
+                    this.terminalState = completedState;
+                    this.setCallTurnState(completedState);
+                    this.showCompletionBanner(msg.speaker, completedNotes);
+                    this.appendCaption('SYSTEM', completedNotes, msg.timestamp);
+                    this.log(`Handoff completed: ${completedNotes}`, 'success');
+                    this.stopScheduledPlayback();
+                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        this.ws.close(1000, 'Handoff completed');
+                    }
+                    break;
+                }
+                case 'PONG': {
+                    if (typeof msg.ts === 'number' && Number.isFinite(msg.ts)) {
+                        this.metrics.latencyMs = Math.max(0, Math.round(performance.now() - msg.ts));
+                        this.updateTelemetryDom();
+                    }
+                    break;
+                }
                 default:
                     break;
             }
@@ -354,12 +372,36 @@ class VoicePulseSoftphone {
         if (!this.dom.callStateBadge) return;
         const normalized = String(state || 'IDLE').trim().toUpperCase();
         this.dom.callStateBadge.className = 'badge badge-call-state';
-        if (normalized === 'HANDOFF_CONNECTED' || normalized === 'TRANSFERRED') {
+        if (
+            normalized === 'HANDOFF_CONNECTED'
+            || normalized === 'TRANSFERRED'
+            || normalized === 'COMPLETED'
+        ) {
             this.dom.callStateBadge.classList.add('badge-state-handoff');
         } else if (normalized !== 'IDLE' && normalized !== 'TERMINATED') {
             this.dom.callStateBadge.classList.add('badge-state-active');
         }
         this.dom.callStateBadge.textContent = normalized;
+    }
+
+    showCompletionBanner(operatorId, notes) {
+        if (!this.dom.completionBanner) return;
+        if (this.dom.completionBannerTitle) {
+            this.dom.completionBannerTitle.textContent = operatorId
+                ? `Handoff Completed by ${operatorId}`
+                : 'Operator Handoff Completed';
+        }
+        if (this.dom.completionBannerNotes) {
+            this.dom.completionBannerNotes.textContent =
+                notes || 'Your disruption case has been resolved by our support team.';
+        }
+        this.dom.completionBanner.classList.remove('hidden');
+    }
+
+    hideCompletionBanner() {
+        if (this.dom.completionBanner) {
+            this.dom.completionBanner.classList.add('hidden');
+        }
     }
 
     appendCaption(speaker, text, timestamp) {
@@ -495,6 +537,30 @@ class VoicePulseSoftphone {
         this.vuAnimId = requestAnimationFrame(updateVu);
     }
 
+    startPingProbe() {
+        this.stopPingProbe();
+        this.sendPingProbe();
+        this.pingIntervalId = setInterval(() => {
+            this.sendPingProbe();
+        }, 1000);
+    }
+
+    stopPingProbe() {
+        if (this.pingIntervalId) {
+            clearInterval(this.pingIntervalId);
+            this.pingIntervalId = null;
+        }
+    }
+
+    sendPingProbe() {
+        if (!this.isConnected || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            return;
+        }
+        const ts = performance.now();
+        this.metrics.lastPingTimestamp = ts;
+        this.ws.send(JSON.stringify({ type: 'PING', ts }));
+    }
+
     startDurationTimer() {
         this.callStartTime = Date.now();
         this.callTimerId = setInterval(() => {
@@ -517,6 +583,7 @@ class VoicePulseSoftphone {
     }
 
     async disconnectCall(reason = 'Disconnected') {
+        this.terminalState = null;
         this.log(reason, 'info');
         if (this.ws) {
             this.ws.close(1000, 'User hung up');
@@ -528,7 +595,7 @@ class VoicePulseSoftphone {
     cleanup() {
         this.isConnected = false;
         this.setConnectionState('DISCONNECTED');
-        this.setCallTurnState('IDLE');
+        this.setCallTurnState(this.terminalState || 'IDLE');
 
         if (this.callTimerId) {
             clearInterval(this.callTimerId);
@@ -548,7 +615,12 @@ class VoicePulseSoftphone {
             }
             this.silentGainNode = null;
         }
-        this.pendingTimestamps = [];
+        this.stopPingProbe();
+        this.metrics.lastPingTimestamp = null;
+        this.metrics.latencyMs = null;
+        if (this.dom.metricLatency) {
+            this.dom.metricLatency.textContent = '-- ms';
+        }
 
         if (this.mediaStream) {
             this.mediaStream.getTracks().forEach(track => track.stop());

@@ -3,6 +3,7 @@ package com.voicepulse.routing.infrastructure.persistence.mapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.instancio.Select.field;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffAssignment;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorId;
@@ -357,6 +358,84 @@ class TicketPersistenceMapperTest {
             assertThat(mapper.resolveLifecycleStatus(null)).isNull();
             assertThat(mapper.extractOperatorId(null)).isNull();
             assertThat(mapper.extractEndTime(null)).isNull();
+        }
+
+        @Test
+        @DisplayName(
+                "Should map DisruptionTicketEntity, completion log, and session to"
+                        + " CompletedTicketSummary")
+        void shouldMapToCompletedTicketSummary() {
+            TicketFormFilledEvent original = sampleEvent(true, false, Map.of());
+            Instant completedAt = NOW.plusSeconds(300);
+            HandoffLifecycleState completedState =
+                    new HandoffLifecycleState.Completed(
+                            original.callId(),
+                            original.ticketId(),
+                            OperatorId.fromString("op-alex-1"),
+                            "Rebooked on SW-210",
+                            completedAt);
+
+            DisruptionTicketEntity ticketEntity =
+                    mapper.toTicketEntity(original, SkillGroup.DISRUPTION_DESK_GOLD, completedState)
+                            .withStatus("COMPLETED", completedAt);
+            CallSessionEntity sessionEntity =
+                    mapper.toCallSessionEntity(
+                            original, SkillGroup.DISRUPTION_DESK_GOLD, completedState);
+            OperatorHandoffLogEntity completionLog =
+                    mapper.toAuditLogEntity(
+                            original.callId(),
+                            "HANDOFF_COMPLETED",
+                            "ASSIGNED",
+                            "COMPLETED",
+                            OperatorId.fromString("op-alex-1"),
+                            Map.of("resolutionNotes", "Rebooked on SW-210"),
+                            completedAt);
+
+            CompletedTicketSummary summary =
+                    mapper.toCompletedTicketSummary(ticketEntity, completionLog, sessionEntity);
+
+            assertThat(summary.ticketId()).isEqualTo(original.ticketId());
+            assertThat(summary.callId()).isEqualTo(original.callId());
+            assertThat(summary.pnr()).isEqualTo(original.pnr());
+            assertThat(summary.passengerName()).isEqualTo(original.passengerName());
+            assertThat(summary.originalFlightNumber()).isEqualTo(original.originalFlightNumber());
+            assertThat(summary.disruptionReason()).isEqualTo(DisruptionReason.CANCELED_WEATHER);
+            assertThat(summary.rebookingPreference()).isEqualTo(RebookingPreference.NEXT_AVAILABLE);
+            assertThat(summary.hotelRequired()).isTrue();
+            assertThat(summary.specialAssistance()).isFalse();
+            assertThat(summary.priority()).isEqualTo("HIGH");
+            assertThat(summary.skillGroup()).isEqualTo("DISRUPTION_DESK_GOLD");
+            assertThat(summary.completedByOperatorId())
+                    .isEqualTo(OperatorId.fromString("op-alex-1"));
+            assertThat(summary.resolutionNotes()).isEqualTo("Rebooked on SW-210");
+            assertThat(summary.createdAt()).isEqualTo(NOW);
+            assertThat(summary.completedAt()).isEqualTo(completedAt);
+        }
+
+        @Test
+        @DisplayName("Should fallback cleanly when completionLog and session are null")
+        void shouldMapCompletedTicketSummaryWithNullAuditAndSession() {
+            TicketFormFilledEvent original = sampleEvent(false, false, Map.of());
+            Instant updatedAt = NOW.plusSeconds(120);
+            HandoffLifecycleState queuedState =
+                    new HandoffLifecycleState.Queued(
+                            original.callId(),
+                            original.ticketId(),
+                            SkillGroup.DISRUPTION_DESK_STANDARD,
+                            0,
+                            NOW);
+            DisruptionTicketEntity ticketEntity =
+                    mapper.toTicketEntity(
+                                    original, SkillGroup.DISRUPTION_DESK_STANDARD, queuedState)
+                            .withStatus("COMPLETED", updatedAt);
+
+            CompletedTicketSummary summary =
+                    mapper.toCompletedTicketSummary(ticketEntity, null, null);
+
+            assertThat(summary.skillGroup()).isEqualTo("DISRUPTION_DESK_STANDARD");
+            assertThat(summary.completedByOperatorId()).isNull();
+            assertThat(summary.resolutionNotes()).isEmpty();
+            assertThat(summary.completedAt()).isEqualTo(updatedAt);
         }
     }
 }

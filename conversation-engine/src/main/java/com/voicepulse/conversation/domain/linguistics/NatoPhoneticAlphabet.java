@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Pure domain dictionary and translator providing bi-directional mapping between alphanumeric
@@ -14,6 +15,7 @@ import java.util.Optional;
  */
 public final class NatoPhoneticAlphabet {
 
+    private static final Pattern WHITESPACE_COLLAPSER = Pattern.compile("\\s+");
     private static final Map<Character, String> CHAR_TO_NATO;
     private static final Map<String, Character> NATO_TO_CHAR;
 
@@ -63,6 +65,7 @@ public final class NatoPhoneticAlphabet {
         // Alternative spelling tolerances
         natoToChar.put("JULIET", 'J');
         natoToChar.put("X-RAY", 'X');
+        natoToChar.put("X RAY", 'X');
 
         // Raw single characters
         for (char c = 'A'; c <= 'Z'; c++) {
@@ -100,7 +103,8 @@ public final class NatoPhoneticAlphabet {
         if (token == null) {
             return Optional.empty();
         }
-        String normalized = token.trim().toUpperCase(Locale.ROOT);
+        String collapsed = WHITESPACE_COLLAPSER.matcher(token.trim()).replaceAll(" ");
+        String normalized = collapsed.toUpperCase(Locale.ROOT);
         return Optional.ofNullable(NATO_TO_CHAR.get(normalized));
     }
 

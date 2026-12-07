@@ -8,6 +8,7 @@ import com.voicepulse.shared.model.CallSessionId;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -183,17 +184,57 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
     public boolean emitMessage(CallSessionId sessionId, WebSocketMessage message) {
         validateSessionId(sessionId);
         Objects.requireNonNull(message, "message cannot be null");
+        return emitToEndpoint(
+                sessionId, message, endpoint -> endpoint.tryEmitNext(message), "emit");
+    }
 
+    /**
+     * Pauses inbound ingestion, purges stale queued outbound frames, emits a terminal message, and
+     * completes the outbound sink without discarding the final message.
+     *
+     * @param sessionId call identifier
+     * @param message final WebSocket message to deliver before closing
+     * @return true if the final message was queued and sink completed, false otherwise
+     */
+    public boolean emitFinalMessageAndComplete(CallSessionId sessionId, WebSocketMessage message) {
+        validateSessionId(sessionId);
+        Objects.requireNonNull(message, "message cannot be null");
+        return emitToEndpoint(
+                sessionId,
+                message,
+                endpoint -> endpoint.tryEmitFinalAndComplete(message),
+                "emit final");
+    }
+
+    /**
+     * Returns whether the given call session endpoint is gracefully closing after a terminal
+     * signal.
+     *
+     * @param sessionId call identifier
+     * @return true if gracefully closing, false otherwise
+     */
+    public boolean isGracefullyClosing(CallSessionId sessionId) {
+        validateSessionId(sessionId);
+        CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
+        return endpoint != null && endpoint.isGracefullyClosing();
+    }
+
+    private boolean emitToEndpoint(
+            CallSessionId sessionId,
+            WebSocketMessage message,
+            Function<CallerWebSocketEndpoint, Sinks.EmitResult> emitter,
+            String actionLabel) {
         CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
         if (endpoint == null) {
             NettyBufferReleaser.release(message);
             return false;
         }
 
-        Sinks.EmitResult result = endpoint.tryEmitNext(message);
+        Sinks.EmitResult result = emitter.apply(endpoint);
         if (result.isFailure()) {
             log.warn(
-                    "Failed to emit outbound message for callId {}: emitResult={}",
+                    "Failed to {} outbound message for callId {}: emitResult={}",
+                    actionLabel,
                     sessionId,
                     result);
             NettyBufferReleaser.release(message);

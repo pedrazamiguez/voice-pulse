@@ -172,6 +172,46 @@ class WebSocketCallerTelemetryAdapterTest {
                 .isInstanceOf(NullPointerException.class);
     }
 
+    @Test
+    @DisplayName(
+            "routes HANDOFF_COMPLETED through emitFinalMessageAndComplete and releases buffer on"
+                    + " failure")
+    void routesHandoffCompletedThroughEmitFinalAndReleasesOnFailure() throws Exception {
+        CallId callId = CallId.generate();
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        WebSocketSession callerWs = mockTextSession(true);
+        when(sessionRegistry.getSession(sessionId)).thenReturn(Optional.of(callerWs));
+        when(sessionRegistry.emitFinalMessageAndComplete(
+                        eq(sessionId), any(WebSocketMessage.class)))
+                .thenReturn(true)
+                .thenReturn(false);
+
+        CallTelemetrySignal signal =
+                CallTelemetrySignal.handoffCompleted(
+                        callId, 11L, T0, "op-alex-1", "Rebooked on SW-210");
+
+        assertThat(adapter.deliverTelemetry(sessionId, signal)).isTrue();
+        assertThat(adapter.deliverTelemetry(sessionId, signal)).isFalse();
+
+        ArgumentCaptor<WebSocketMessage> messageCaptor =
+                ArgumentCaptor.forClass(WebSocketMessage.class);
+        verify(sessionRegistry, times(2))
+                .emitFinalMessageAndComplete(eq(sessionId), messageCaptor.capture());
+        verify(sessionRegistry, never()).emitMessage(any(), any());
+
+        WebSocketMessage first = messageCaptor.getAllValues().get(0);
+        JsonNode json = objectMapper.readTree(first.getPayloadAsText());
+        assertThat(json.get("type").asText()).isEqualTo("HANDOFF_COMPLETED");
+        assertThat(json.get("state").asText()).isEqualTo("COMPLETED");
+        assertThat(json.get("speaker").asText()).isEqualTo("op-alex-1");
+        assertThat(json.get("text").asText()).isEqualTo("Rebooked on SW-210");
+        NettyBufferReleaser.release(first);
+        assertThat(((NettyDataBuffer) first.getPayload()).getNativeBuffer().refCnt()).isZero();
+
+        WebSocketMessage second = messageCaptor.getAllValues().get(1);
+        assertThat(((NettyDataBuffer) second.getPayload()).getNativeBuffer().refCnt()).isZero();
+    }
+
     private WebSocketSession mockTextSession(boolean open) {
         WebSocketSession ws = mock(WebSocketSession.class);
         when(ws.isOpen()).thenReturn(open);

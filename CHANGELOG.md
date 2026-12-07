@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-07
+### Added
+- feat(infra): add optional observability profile to docker-compose.demo.yml ([#211](https://github.com/pedrazamiguez/voice-pulse/issues/211))
+- feat(console): add completed disruption tickets history panel and auto-hangup signaling ([#217](https://github.com/pedrazamiguez/voice-pulse/issues/217))
+
+### Fixed
+- fix(routing): deterministically release non-text WebSocket buffers in operator console handler ([#206](https://github.com/pedrazamiguez/voice-pulse/issues/206))
+- fix(conversation): harden AcousticPnrVerifier conversational tolerance and mock PNR extraction ([#209](https://github.com/pedrazamiguez/voice-pulse/issues/209))
+- fix(gateway): separate softphone RTT measurement from TTS playback and speak handoff confirmation ([#210](https://github.com/pedrazamiguez/voice-pulse/issues/210))
+
+### Tooling & Infrastructure
+- ci(release): enforce minor/non-downgrading develop snapshot bumps and hotfix patch versioning ([#214](https://github.com/pedrazamiguez/voice-pulse/issues/214))
+- chore(showcase): demo readiness, voice UX polish, and observability integration ([#207](https://github.com/pedrazamiguez/voice-pulse/issues/207))
+
+### Documentation
+- docs(readme): align Operator Console label in README architecture diagram ([#212](https://github.com/pedrazamiguez/voice-pulse/issues/212))
+
 ## [0.10.0] - 2026-12-06
 ### Added
 - feat(voice-pipeline): wire CallStarted/CallTerminated signaling and outbound TTS audio envelope ([#171](https://github.com/pedrazamiguez/voice-pulse/issues/171))

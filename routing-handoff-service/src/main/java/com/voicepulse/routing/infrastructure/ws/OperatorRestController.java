@@ -14,6 +14,7 @@ import com.voicepulse.routing.domain.ports.inbound.ManageOperatorPresenceUseCase
 import com.voicepulse.routing.infrastructure.ws.config.OperatorConsoleProperties;
 import com.voicepulse.routing.infrastructure.ws.dto.ClaimCallRequestDto;
 import com.voicepulse.routing.infrastructure.ws.dto.CompleteHandoffRequestDto;
+import com.voicepulse.routing.infrastructure.ws.dto.CompletedTicketDto;
 import com.voicepulse.routing.infrastructure.ws.dto.ConsoleBootstrapConfigDto;
 import com.voicepulse.routing.infrastructure.ws.dto.HandoffStateDto;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorAssignmentPayloadDto;
@@ -62,6 +63,8 @@ import reactor.core.publisher.Mono;
 @RequestMapping("/api/operators")
 @RequiredArgsConstructor
 public class OperatorRestController {
+
+    private static final int MAX_RECENT_COMPLETED_LIMIT = 100;
 
     private final @NonNull ManageOperatorPresenceUseCase manageOperatorPresenceUseCase;
     private final @NonNull ClaimQueuedCallUseCase claimQueuedCallUseCase;
@@ -272,6 +275,21 @@ public class OperatorRestController {
                                                         HttpStatus.NOT_FOUND,
                                                         "Disruption ticket not found for callId: "
                                                                 + callId)));
+    }
+
+    /** Lists recently completed disruption tickets ordered most-recently-completed first. */
+    @GetMapping("/tickets/recent")
+    public Mono<List<CompletedTicketDto>> getRecentCompletedTickets(
+            @RequestParam(name = "limit", defaultValue = "20") int limit) {
+        if (limit < 1 || limit > MAX_RECENT_COMPLETED_LIMIT) {
+            throw new IllegalArgumentException(
+                    "limit must be between 1 and " + MAX_RECENT_COMPLETED_LIMIT + ": " + limit);
+        }
+        return taskOffloader.supply(
+                () ->
+                        inspectRoutingQueueUseCase.listRecentCompletedTickets(limit).stream()
+                                .map(mapper::toCompletedTicketDto)
+                                .toList());
     }
 
     private ResponseEntity<OperatorAssignmentPayloadDto> executeClaim(

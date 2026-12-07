@@ -4,7 +4,9 @@ import com.voicepulse.routing.domain.ports.outbound.AudioRerouteSignalPort;
 import com.voicepulse.routing.infrastructure.config.RoutingProperties;
 import com.voicepulse.routing.infrastructure.kafka.config.RoutingKafkaProperties;
 import com.voicepulse.shared.event.CallControlEnvelope;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
+import com.voicepulse.shared.model.CallId;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -44,11 +46,36 @@ public class KafkaAudioRerouteSignalAdapter implements AudioRerouteSignalPort {
     public void sendRerouteSignal(OperatorRerouteSignal signal) {
         Objects.requireNonNull(signal, "signal cannot be null");
         Objects.requireNonNull(signal.callId(), "signal callId cannot be null");
+        publishControlEnvelope(
+                signal.callId(),
+                signal,
+                "OperatorRerouteSignal",
+                signal.operatorId(),
+                signal.bridgeEndpoint());
+    }
 
+    @Override
+    public void sendHandoffCompletedSignal(CallTelemetrySignal signal) {
+        Objects.requireNonNull(signal, "signal cannot be null");
+        Objects.requireNonNull(signal.callId(), "signal callId cannot be null");
+        publishControlEnvelope(
+                signal.callId(),
+                signal,
+                "CallTelemetrySignal(HANDOFF_COMPLETED)",
+                signal.speaker(),
+                null);
+    }
+
+    private void publishControlEnvelope(
+            CallId callId,
+            CallControlEnvelope envelope,
+            String signalType,
+            String operatorId,
+            String bridgeEndpoint) {
         String topic = routingProperties.callControlTopic();
-        String messageKey = signal.callId().toString();
+        String messageKey = callId.toString();
         ProducerRecord<String, CallControlEnvelope> record =
-                new ProducerRecord<>(topic, messageKey, signal);
+                new ProducerRecord<>(topic, messageKey, envelope);
 
         CompletableFuture<SendResult<String, CallControlEnvelope>> future =
                 routingCallControlKafkaTemplate.send(record);
@@ -66,28 +93,29 @@ public class KafkaAudioRerouteSignalAdapter implements AudioRerouteSignalPort {
                             ? result.getRecordMetadata().offset()
                             : -1L;
             log.info(
-                    "OperatorRerouteSignal published: topic={}, callId={}, operatorId={},"
-                            + " bridgeEndpoint={}, partition={}, offset={}",
+                    "{} published: topic={}, callId={}, operatorId={}, bridgeEndpoint={},"
+                            + " partition={}, offset={}",
+                    signalType,
                     topic,
                     messageKey,
-                    signal.operatorId(),
-                    signal.bridgeEndpoint(),
+                    operatorId,
+                    bridgeEndpoint,
                     partition,
                     offset);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(
-                    "Interrupted while publishing OperatorRerouteSignal for callId=" + messageKey,
-                    ex);
+                    "Interrupted while publishing " + signalType + " for callId=" + messageKey, ex);
         } catch (ExecutionException | TimeoutException ex) {
             log.error(
-                    "Failed to publish OperatorRerouteSignal: topic={}, callId={}, operatorId={}",
+                    "Failed to publish {}: topic={}, callId={}, operatorId={}",
+                    signalType,
                     topic,
                     messageKey,
-                    signal.operatorId(),
+                    operatorId,
                     ex);
             throw new IllegalStateException(
-                    "Failed to publish OperatorRerouteSignal for callId=" + messageKey, ex);
+                    "Failed to publish " + signalType + " for callId=" + messageKey, ex);
         }
     }
 }

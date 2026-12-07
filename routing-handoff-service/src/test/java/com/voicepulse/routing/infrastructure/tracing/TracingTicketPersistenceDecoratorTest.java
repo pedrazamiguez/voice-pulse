@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
+import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.domain.ports.outbound.TicketPersistencePort;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
@@ -75,15 +77,40 @@ class TracingTicketPersistenceDecoratorTest {
                         callId, ticketId, SkillGroup.DISRUPTION_DESK_GOLD, 0, Instant.now());
 
         when(delegate.findTicketByCallId(callId)).thenReturn(Optional.of(event));
+        CompletedTicketSummary completedSummary =
+                new CompletedTicketSummary(
+                        ticketId,
+                        callId,
+                        new Pnr("A8F9X2"),
+                        "Andres Pedraza",
+                        new FlightNumber("SW-104"),
+                        DisruptionReason.CANCELED_WEATHER,
+                        RebookingPreference.NEXT_AVAILABLE,
+                        true,
+                        false,
+                        "HIGH",
+                        "Flight canceled",
+                        "DISRUPTION_DESK_GOLD",
+                        OperatorId.fromString("op-alex-1"),
+                        "Rebooked",
+                        Instant.now().minusSeconds(60),
+                        Instant.now());
+        when(delegate.findRecentCompletedTickets(20)).thenReturn(List.of(completedSummary));
 
         decorator.saveTicket(event, SkillGroup.DISRUPTION_DESK_GOLD, queued);
         Optional<TicketFormFilledEvent> found = decorator.findTicketByCallId(callId);
+        List<CompletedTicketSummary> recent = decorator.findRecentCompletedTickets(20);
 
         verify(delegate).saveTicket(event, SkillGroup.DISRUPTION_DESK_GOLD, queued);
         verify(delegate).findTicketByCallId(callId);
+        verify(delegate).findRecentCompletedTickets(20);
         assertThat(found).contains(event);
+        assertThat(recent).containsExactly(completedSummary);
         assertThat(startedObservations)
-                .containsExactly("postgres.ticket.save", "postgres.ticket.find_by_call_id");
+                .containsExactly(
+                        "postgres.ticket.save",
+                        "postgres.ticket.find_by_call_id",
+                        "postgres.ticket.find_recent_completed");
     }
 
     @Test
