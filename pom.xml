@@ -44,7 +44,7 @@
         <spotbugs.version>4.10.5.0</spotbugs.version>
         <jacoco.version>0.8.16</jacoco.version>
         <gatling.version>3.16.1</gatling.version>
-        <gatling-maven-plugin.version>4.22.3</gatling-maven-plugin.version>
+        <gatling-maven-plugin.version>4.22.4</gatling-maven-plugin.version>
 
         <!-- Build Plugin Versions -->
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
@@ -52,7 +52,7 @@
         <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
         <maven-wrapper-plugin.version>3.3.4</maven-wrapper-plugin.version>
         <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
-        <versions-maven-plugin.version>2.25.3</versions-maven-plugin.version>
+        <versions-maven-plugin.version>2.26.0</versions-maven-plugin.version>
 
         <!-- SonarQube Static Analysis & Quality Gate -->
         <sonar.projectKey>VoicePulse</sonar.projectKey>
