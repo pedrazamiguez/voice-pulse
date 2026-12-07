@@ -1,5 +1,7 @@
 package com.voicepulse.conversation.infrastructure.ai;
 
+import com.voicepulse.conversation.domain.model.ConversationTurn;
+import com.voicepulse.conversation.domain.model.TranscriptSpeaker;
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.infrastructure.ai.dto.ChatFunctionDefinitionDto;
@@ -18,6 +20,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class LlmPromptBuilder {
+
+    static final int MAX_HISTORY_TURNS = 12;
 
     private static final String BASE_SYSTEM_PROMPT =
             """
@@ -42,8 +46,32 @@ STRICT RULES:
 
         List<ChatMessageDto> messages = new ArrayList<>();
         messages.add(ChatMessageDto.system(BASE_SYSTEM_PROMPT + "\n" + describeState(session)));
+
+        List<ConversationTurn> transcript = session.transcript();
+        int effectiveSize = transcript.size();
+        String trimmedUtterance = utterance.trim();
+        if (effectiveSize > 0) {
+            ConversationTurn lastTurn = transcript.get(effectiveSize - 1);
+            if (lastTurn.speaker() == TranscriptSpeaker.CALLER
+                    && lastTurn.text().equals(trimmedUtterance)) {
+                effectiveSize--;
+            }
+        }
+
+        int startIndex = Math.max(0, effectiveSize - MAX_HISTORY_TURNS);
+        for (int i = startIndex; i < effectiveSize; i++) {
+            messages.add(toChatMessage(transcript.get(i)));
+        }
+
         messages.add(ChatMessageDto.user(utterance));
         return messages;
+    }
+
+    private static ChatMessageDto toChatMessage(ConversationTurn turn) {
+        return switch (turn.speaker()) {
+            case CALLER -> ChatMessageDto.user(turn.text());
+            case BOT -> ChatMessageDto.assistant(turn.text());
+        };
     }
 
     /**

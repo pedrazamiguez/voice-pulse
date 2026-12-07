@@ -109,6 +109,9 @@ class NatoPhoneticAlphabetTest {
             "xray, X",
             "X-ray, X",
             "X-RAY, X",
+            "X ray, X",
+            "X RAY, X",
+            "x  ray, X",
             "Yankee, Y",
             "Zulu, Z"
         })

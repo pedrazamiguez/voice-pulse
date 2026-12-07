@@ -42,6 +42,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -250,6 +252,51 @@ class MockLlmConversationProcessorTest {
         assertThat(result.responseText()).contains("booking reference");
         assertThat(TurnBrevityValidator.isValid(result.responseText())).isTrue();
         assertThat(session.state()).isInstanceOf(CallSessionState.CollectingPassengerDetails.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Check my flight please",
+                "My ticket was booked yesterday",
+                "Please cancel my flight"
+            })
+    @DisplayName(
+            "Does not false-match 6-letter English words as PNRs during Greeting or"
+                    + " CollectingPassengerDetails")
+    void sixLetterEnglishWords_doNotFalseMatchPnr(String utterance) {
+        ConversationSession session = ConversationSession.start(callId, now);
+        session.greet(now);
+
+        DialogTurnResult result = processor.processTurn(session, utterance, now);
+
+        verify(customerLookupPort, never()).lookupCustomerByPnr(any());
+        assertThat(result.targetState())
+                .isInstanceOf(CallSessionState.CollectingPassengerDetails.class);
+        assertThat(session.state()).isInstanceOf(CallSessionState.CollectingPassengerDetails.class);
+        assertThat(result.responseText()).contains("booking reference");
+        assertThat(TurnBrevityValidator.isValid(result.responseText())).isTrue();
+    }
+
+    @Test
+    @DisplayName(
+            "Transitions to AwaitingBookingConfirmation when conversational carrier phrase contains"
+                    + " split X ray PNR")
+    void conversationalCarrierPhraseWithSplitXray_transitionsToAwaitingConfirmation() {
+        ConversationSession session = ConversationSession.start(callId, now);
+        session.greet(now);
+
+        DialogTurnResult result =
+                processor.processTurn(
+                        session, "Hello, my booking reference is Alpha 8 Foxtrot 9 X ray 2", now);
+
+        assertThat(result.targetState())
+                .isInstanceOf(CallSessionState.AwaitingBookingConfirmation.class);
+        CallSessionState.AwaitingBookingConfirmation awaiting =
+                (CallSessionState.AwaitingBookingConfirmation) result.targetState();
+        assertThat(awaiting.transcribedPnr()).isEqualTo("A8F9X2");
+        assertThat(result.responseText()).contains("Alpha-8-Foxtrot-9-Xray-2");
+        assertThat(TurnBrevityValidator.isValid(result.responseText())).isTrue();
     }
 
     @Test
