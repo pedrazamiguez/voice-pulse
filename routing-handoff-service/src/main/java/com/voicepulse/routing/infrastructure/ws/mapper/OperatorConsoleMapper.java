@@ -1,5 +1,6 @@
 package com.voicepulse.routing.infrastructure.ws.mapper;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffAssignment;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorId;
@@ -7,6 +8,7 @@ import com.voicepulse.routing.domain.model.OperatorPresence;
 import com.voicepulse.routing.domain.model.QueuedTicketItem;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.infrastructure.ws.config.OperatorConsoleProperties;
+import com.voicepulse.routing.infrastructure.ws.dto.CompletedTicketDto;
 import com.voicepulse.routing.infrastructure.ws.dto.HandoffStateDto;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorAssignmentPayloadDto;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorPresenceDto;
@@ -140,6 +142,26 @@ public interface OperatorConsoleMapper {
     @Mapping(target = "metadata", expression = "java(extractor.extractMetadata(ticketEvent))")
     OperatorAssignmentPayloadDto toTicketPayload(
             TicketFormFilledEvent ticketEvent, @Context TranscriptContextExtractor extractor);
+
+    @Mapping(target = "ticketId", source = "summary.ticketId")
+    @Mapping(target = "callId", source = "summary.callId")
+    @Mapping(target = "pnr", source = "summary.pnr")
+    @Mapping(target = "passengerName", source = "summary.passengerName")
+    @Mapping(target = "originalFlightNumber", source = "summary.originalFlightNumber")
+    @Mapping(target = "disruptionReason", expression = "java(summary.disruptionReason().name())")
+    @Mapping(
+            target = "rebookingPreference",
+            expression = "java(summary.rebookingPreference().name())")
+    @Mapping(target = "hotelRequired", source = "summary.hotelRequired")
+    @Mapping(target = "specialAssistance", source = "summary.specialAssistance")
+    @Mapping(target = "priority", source = "summary.priority")
+    @Mapping(target = "summary", source = "summary.summary")
+    @Mapping(target = "skillGroup", source = "summary.skillGroup")
+    @Mapping(target = "completedByOperatorId", source = "summary.completedByOperatorId")
+    @Mapping(target = "resolutionNotes", source = "summary.resolutionNotes")
+    @Mapping(target = "createdAt", source = "summary.createdAt")
+    @Mapping(target = "completedAt", source = "summary.completedAt")
+    CompletedTicketDto toCompletedTicketDto(CompletedTicketSummary summary);
 
     /** Projects sealed {@link HandoffLifecycleState} hierarchy via exhaustive pattern matching. */
     default HandoffStateDto toHandoffStateDto(

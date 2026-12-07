@@ -1,5 +1,6 @@
 package com.voicepulse.routing.infrastructure.tracing;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
@@ -9,6 +10,7 @@ import com.voicepulse.shared.model.CallId;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -85,6 +87,24 @@ public final class TracingTicketPersistenceDecorator implements TicketPersistenc
                         .start();
         try (Observation.Scope ignored = observation.openScope()) {
             return delegate.findTicketByCallId(callId);
+        } catch (RuntimeException | Error ex) {
+            observation.error(ex);
+            throw ex;
+        } finally {
+            observation.stop();
+        }
+    }
+
+    @Override
+    public List<CompletedTicketSummary> findRecentCompletedTickets(int limit) {
+        Observation observation =
+                Observation.createNotStarted(
+                                "postgres.ticket.find_recent_completed", observationRegistry)
+                        .lowCardinalityKeyValue("db.system", "postgresql")
+                        .highCardinalityKeyValue("limit", Integer.toString(limit))
+                        .start();
+        try (Observation.Scope ignored = observation.openScope()) {
+            return delegate.findRecentCompletedTickets(limit);
         } catch (RuntimeException | Error ex) {
             observation.error(ex);
             throw ex;

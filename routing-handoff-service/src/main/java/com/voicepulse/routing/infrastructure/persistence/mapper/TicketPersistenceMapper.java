@@ -1,5 +1,6 @@
 package com.voicepulse.routing.infrastructure.persistence.mapper;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffAssignment;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.HandoffTicketStatus;
@@ -128,6 +129,29 @@ public interface TicketPersistenceMapper {
     @Mapping(target = "timestamp", source = "entity.createdAt")
     TicketFormFilledEvent toTicketFormFilledEvent(
             DisruptionTicketEntity entity, String targetSkillGroup);
+
+    @Mapping(target = "ticketId", source = "entity.ticketId")
+    @Mapping(target = "callId", source = "entity.callId")
+    @Mapping(target = "pnr", source = "entity.pnr")
+    @Mapping(target = "passengerName", source = "entity.passengerName")
+    @Mapping(target = "originalFlightNumber", source = "entity.originalFlightNumber")
+    @Mapping(target = "disruptionReason", source = "entity.disruptionReason")
+    @Mapping(target = "rebookingPreference", source = "entity.rebookingPreference")
+    @Mapping(target = "hotelRequired", source = "entity.hotelRequired")
+    @Mapping(target = "specialAssistance", source = "entity.specialAssistance")
+    @Mapping(target = "priority", source = "entity.priority")
+    @Mapping(target = "summary", source = "entity.summary")
+    @Mapping(target = "skillGroup", expression = "java(resolveCompletedSkillGroup(session))")
+    @Mapping(
+            target = "completedByOperatorId",
+            expression = "java(resolveCompletedByOperatorId(completionLog, session))")
+    @Mapping(target = "resolutionNotes", expression = "java(resolveResolutionNotes(completionLog))")
+    @Mapping(target = "createdAt", source = "entity.createdAt")
+    @Mapping(target = "completedAt", expression = "java(resolveCompletedAt(entity, completionLog))")
+    CompletedTicketSummary toCompletedTicketSummary(
+            DisruptionTicketEntity entity,
+            OperatorHandoffLogEntity completionLog,
+            CallSessionEntity session);
 
     default String mapUuidToString(UUID value) {
         return value == null ? null : value.toString();
@@ -264,5 +288,48 @@ public interface TicketPersistenceMapper {
             return targetSkillGroup.trim();
         }
         return SkillGroup.DISRUPTION_DESK_STANDARD.name();
+    }
+
+    default String resolveCompletedSkillGroup(CallSessionEntity session) {
+        if (session != null && session.metadata() != null) {
+            Map<String, Object> entries = session.metadata().entries();
+            Object resolved = entries.get("resolvedSkillGroup");
+            if (resolved instanceof String value && !value.isBlank()) {
+                return value.trim();
+            }
+            Object target = entries.get("targetSkillGroup");
+            if (target instanceof String value && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return SkillGroup.DISRUPTION_DESK_STANDARD.name();
+    }
+
+    default OperatorId resolveCompletedByOperatorId(
+            OperatorHandoffLogEntity completionLog, CallSessionEntity session) {
+        String rawOperatorId = completionLog != null ? completionLog.operatorId() : null;
+        if ((rawOperatorId == null || rawOperatorId.isBlank()) && session != null) {
+            rawOperatorId = session.assignedOperatorId();
+        }
+        if (rawOperatorId == null || rawOperatorId.isBlank()) {
+            return null;
+        }
+        return OperatorId.fromString(rawOperatorId.trim());
+    }
+
+    default String resolveResolutionNotes(OperatorHandoffLogEntity completionLog) {
+        if (completionLog == null || completionLog.details() == null) {
+            return "";
+        }
+        Object notes = completionLog.details().entries().get("resolutionNotes");
+        return notes instanceof String value ? value.trim() : "";
+    }
+
+    default Instant resolveCompletedAt(
+            DisruptionTicketEntity entity, OperatorHandoffLogEntity completionLog) {
+        if (completionLog != null) {
+            return completionLog.occurredAt();
+        }
+        return entity == null ? null : entity.updatedAt();
     }
 }

@@ -5,6 +5,7 @@ import static org.instancio.Select.field;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffAssignment;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorAvailabilityStatus;
@@ -20,6 +21,7 @@ import com.voicepulse.routing.infrastructure.ws.config.OperatorConsoleProperties
 import com.voicepulse.routing.infrastructure.ws.dto.ApiErrorDto;
 import com.voicepulse.routing.infrastructure.ws.dto.ClaimCallRequestDto;
 import com.voicepulse.routing.infrastructure.ws.dto.CompleteHandoffRequestDto;
+import com.voicepulse.routing.infrastructure.ws.dto.CompletedTicketDto;
 import com.voicepulse.routing.infrastructure.ws.dto.ConsoleBootstrapConfigDto;
 import com.voicepulse.routing.infrastructure.ws.dto.HandoffStateDto;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorAssignmentPayloadDto;
@@ -342,6 +344,71 @@ class OperatorRestControllerTest {
         webTestClient
                 .get()
                 .uri("/api/operators/calls/not-a-uuid/ticket")
+                .exchange()
+                .expectStatus()
+                .isBadRequest()
+                .expectBody(ApiErrorDto.class)
+                .value(err -> assertThat(err.status()).isEqualTo(400));
+    }
+
+    @Test
+    @DisplayName("GET /api/operators/tickets/recent validates limits and returns completed tickets")
+    void listsRecentCompletedTickets() {
+        CompletedTicketSummary summary =
+                Instancio.of(CompletedTicketSummary.class)
+                        .set(field(CompletedTicketSummary::pnr), new Pnr("AB7DF9"))
+                        .set(
+                                field(CompletedTicketSummary::originalFlightNumber),
+                                new FlightNumber("SW-104"))
+                        .set(
+                                field(CompletedTicketSummary::completedByOperatorId),
+                                OperatorId.fromString("op-alex-1"))
+                        .set(field(CompletedTicketSummary::resolutionNotes), "Rebooked on SW-210")
+                        .set(field(CompletedTicketSummary::createdAt), NOW.minusSeconds(120))
+                        .set(field(CompletedTicketSummary::completedAt), NOW)
+                        .create();
+        when(inspectRoutingQueueUseCase.listRecentCompletedTickets(20))
+                .thenReturn(List.of(summary));
+        when(inspectRoutingQueueUseCase.listRecentCompletedTickets(5)).thenReturn(List.of(summary));
+
+        webTestClient
+                .get()
+                .uri("/api/operators/tickets/recent")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBodyList(CompletedTicketDto.class)
+                .value(
+                        list -> {
+                            assertThat(list).hasSize(1);
+                            assertThat(list.getFirst().pnr()).isEqualTo("AB7DF9");
+                            assertThat(list.getFirst().completedByOperatorId())
+                                    .isEqualTo("op-alex-1");
+                            assertThat(list.getFirst().resolutionNotes())
+                                    .isEqualTo("Rebooked on SW-210");
+                        });
+
+        webTestClient
+                .get()
+                .uri("/api/operators/tickets/recent?limit=5")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBodyList(CompletedTicketDto.class)
+                .hasSize(1);
+
+        webTestClient
+                .get()
+                .uri("/api/operators/tickets/recent?limit=0")
+                .exchange()
+                .expectStatus()
+                .isBadRequest()
+                .expectBody(ApiErrorDto.class)
+                .value(err -> assertThat(err.status()).isEqualTo(400));
+
+        webTestClient
+                .get()
+                .uri("/api/operators/tickets/recent?limit=101")
                 .exchange()
                 .expectStatus()
                 .isBadRequest()

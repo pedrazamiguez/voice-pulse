@@ -81,10 +81,10 @@ class HandoffCompletionServiceTest {
         HandoffLifecycleState state =
                 completionService.completeHandoff(callId, operatorId, "  Rebooked SW-205  ", NOW);
 
-        assertThat(state)
-                .isEqualTo(
-                        new HandoffLifecycleState.Completed(
-                                callId, ticketId, operatorId, "Rebooked SW-205", NOW));
+        HandoffLifecycleState.Completed expectedState =
+                new HandoffLifecycleState.Completed(
+                        callId, ticketId, operatorId, "Rebooked SW-205", NOW);
+        assertThat(state).isEqualTo(expectedState);
 
         InOrder order =
                 inOrder(
@@ -96,7 +96,7 @@ class HandoffCompletionServiceTest {
                 .recordHandoffCompletion(callId, operatorId, "Rebooked SW-205", NOW);
         order.verify(operatorPresencePort)
                 .releaseOperator(operatorId, OperatorAvailabilityStatus.AVAILABLE, NOW);
-        order.verify(dispatcher).notifyLifecycleState(state);
+        order.verify(dispatcher).dispatchHandoffCompleted(expectedState);
         order.verify(queuedCallDrainService).drainNextForSkills(operatorId, skills, NOW);
     }
 

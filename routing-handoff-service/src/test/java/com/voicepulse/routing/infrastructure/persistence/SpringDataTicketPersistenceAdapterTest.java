@@ -9,6 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
@@ -25,8 +26,10 @@ import com.voicepulse.shared.model.CallId;
 import com.voicepulse.shared.model.FlightNumber;
 import com.voicepulse.shared.model.Pnr;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -443,6 +446,128 @@ class SpringDataTicketPersistenceAdapterTest {
                                         Map.of(),
                                         Instant.now()))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> adapter.findRecentCompletedTickets(0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("Should short-circuit batch queries when no completed tickets exist")
+    void shouldShortCircuitWhenNoCompletedTicketsExist() {
+        when(disruptionTicketRepository.findRecentByStatusOrderByUpdatedAtDesc("COMPLETED", 20))
+                .thenReturn(List.of());
+
+        List<CompletedTicketSummary> results = adapter.findRecentCompletedTickets(20);
+
+        assertThat(results).isEmpty();
+        verify(operatorHandoffLogRepository, never())
+                .findLatestByCallIdInAndEventType(any(), any());
+        verify(callSessionRepository, never()).findAllById(any());
+    }
+
+    @Test
+    @DisplayName(
+            "Should batch-load audit logs and sessions on virtual thread for completed tickets")
+    void shouldBatchLoadRecentCompletedTicketsOnVirtualThread() {
+        TicketFormFilledEvent event1 =
+                createTicketEvent(
+                        SkillGroup.DISRUPTION_DESK_GOLD,
+                        Map.of(),
+                        Instant.parse("2026-11-10T08:00:00Z"));
+        TicketFormFilledEvent event2 =
+                createTicketEvent(
+                        SkillGroup.DISRUPTION_DESK_PRIORITY,
+                        Map.of(),
+                        Instant.parse("2026-11-10T08:05:00Z"));
+
+        Instant completed1 = Instant.parse("2026-11-10T08:10:00Z");
+        Instant completed2 = Instant.parse("2026-11-10T08:20:00Z");
+
+        DisruptionTicketEntity ticket1 =
+                mapper.toTicketEntity(
+                                event1,
+                                SkillGroup.DISRUPTION_DESK_GOLD,
+                                new HandoffLifecycleState.Completed(
+                                        event1.callId(),
+                                        event1.ticketId(),
+                                        OperatorId.fromString("op-1"),
+                                        "Notes 1",
+                                        completed1))
+                        .withStatus("COMPLETED", completed1);
+        DisruptionTicketEntity ticket2 =
+                mapper.toTicketEntity(
+                                event2,
+                                SkillGroup.DISRUPTION_DESK_PRIORITY,
+                                new HandoffLifecycleState.Completed(
+                                        event2.callId(),
+                                        event2.ticketId(),
+                                        OperatorId.fromString("op-2"),
+                                        "Notes 2",
+                                        completed2))
+                        .withStatus("COMPLETED", completed2);
+
+        CallSessionEntity session1 =
+                mapper.toCallSessionEntity(
+                        event1,
+                        SkillGroup.DISRUPTION_DESK_GOLD,
+                        new HandoffLifecycleState.Completed(
+                                event1.callId(),
+                                event1.ticketId(),
+                                OperatorId.fromString("op-1"),
+                                "Notes 1",
+                                completed1));
+        CallSessionEntity session2 =
+                mapper.toCallSessionEntity(
+                        event2,
+                        SkillGroup.DISRUPTION_DESK_PRIORITY,
+                        new HandoffLifecycleState.Completed(
+                                event2.callId(),
+                                event2.ticketId(),
+                                OperatorId.fromString("op-2"),
+                                "Notes 2",
+                                completed2));
+
+        OperatorHandoffLogEntity log1 =
+                mapper.toAuditLogEntity(
+                        event1.callId(),
+                        "HANDOFF_COMPLETED",
+                        "ASSIGNED",
+                        "COMPLETED",
+                        OperatorId.fromString("op-1"),
+                        Map.of("resolutionNotes", "Notes 1"),
+                        completed1);
+        OperatorHandoffLogEntity log2 =
+                mapper.toAuditLogEntity(
+                        event2.callId(),
+                        "HANDOFF_COMPLETED",
+                        "ASSIGNED",
+                        "COMPLETED",
+                        OperatorId.fromString("op-2"),
+                        Map.of("resolutionNotes", "Notes 2"),
+                        completed2);
+
+        AtomicBoolean ranOnVirtualThread = new AtomicBoolean(false);
+        when(disruptionTicketRepository.findRecentByStatusOrderByUpdatedAtDesc("COMPLETED", 10))
+                .thenAnswer(
+                        ignored -> {
+                            ranOnVirtualThread.set(Thread.currentThread().isVirtual());
+                            return List.of(ticket2, ticket1);
+                        });
+        Set<UUID> expectedCallIds = Set.of(event1.callId().value(), event2.callId().value());
+        when(operatorHandoffLogRepository.findLatestByCallIdInAndEventType(
+                        expectedCallIds, "HANDOFF_COMPLETED"))
+                .thenReturn(List.of(log1, log2));
+        when(callSessionRepository.findAllById(expectedCallIds))
+                .thenReturn(List.of(session1, session2));
+
+        List<CompletedTicketSummary> results = adapter.findRecentCompletedTickets(10);
+
+        assertThat(ranOnVirtualThread).isTrue();
+        assertThat(results).hasSize(2);
+        assertThat(results.get(0).ticketId()).isEqualTo(event2.ticketId());
+        assertThat(results.get(0).resolutionNotes()).isEqualTo("Notes 2");
+        assertThat(results.get(0).completedByOperatorId()).isEqualTo(OperatorId.fromString("op-2"));
+        assertThat(results.get(1).ticketId()).isEqualTo(event1.ticketId());
+        assertThat(results.get(1).resolutionNotes()).isEqualTo("Notes 1");
     }
 
     private void stubTransactionCommit() {

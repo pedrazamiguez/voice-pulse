@@ -12,6 +12,8 @@ import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.domain.ports.outbound.AudioRerouteSignalPort;
 import com.voicepulse.routing.domain.ports.outbound.OperatorDispatchPort;
+import com.voicepulse.shared.event.CallTelemetrySignal;
+import com.voicepulse.shared.event.CallTelemetryType;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
@@ -40,6 +42,7 @@ class OperatorRerouteDispatcherTest {
     @Mock private AudioRerouteSignalPort audioRerouteSignalPort;
 
     @Captor private ArgumentCaptor<OperatorRerouteSignal> signalCaptor;
+    @Captor private ArgumentCaptor<CallTelemetrySignal> telemetrySignalCaptor;
 
     private OperatorRerouteDispatcher dispatcher;
 
@@ -135,5 +138,41 @@ class OperatorRerouteDispatcherTest {
 
         verify(operatorDispatchPort).notifyHandoffStateChanged(queuedState);
         verify(operatorDispatchPort).broadcastQueueMetrics(SkillGroup.DISRUPTION_DESK_PRIORITY, 5L);
+    }
+
+    @Test
+    @DisplayName(
+            "Should notify console and emit monotonic HANDOFF_COMPLETED telemetry signal on"
+                    + " completion")
+    void shouldDispatchHandoffCompletedWithMonotonicSequence() {
+        CallId callId = CallId.generate();
+        UUID ticketId = UUID.randomUUID();
+        OperatorId operatorId = OperatorId.fromString("op-alex-1");
+        HandoffLifecycleState.Completed completedState =
+                new HandoffLifecycleState.Completed(
+                        callId, ticketId, operatorId, "Rebooked SW-210", NOW);
+
+        dispatcher.dispatchHandoffCompleted(completedState);
+        dispatcher.dispatchHandoffCompleted(completedState);
+
+        verify(operatorDispatchPort, times(2)).notifyHandoffStateChanged(completedState);
+        verify(audioRerouteSignalPort, times(2))
+                .sendHandoffCompletedSignal(telemetrySignalCaptor.capture());
+
+        assertThat(telemetrySignalCaptor.getAllValues())
+                .hasSize(2)
+                .allSatisfy(
+                        signal -> {
+                            assertThat(signal.callId()).isEqualTo(callId);
+                            assertThat(signal.telemetryType())
+                                    .isEqualTo(CallTelemetryType.HANDOFF_COMPLETED);
+                            assertThat(signal.state()).isEqualTo("COMPLETED");
+                            assertThat(signal.speaker()).isEqualTo("op-alex-1");
+                            assertThat(signal.text()).isEqualTo("Rebooked SW-210");
+                            assertThat(signal.timestamp()).isEqualTo(NOW);
+                        });
+        assertThat(telemetrySignalCaptor.getAllValues())
+                .extracting(CallTelemetrySignal::sequenceNumber)
+                .containsExactly(1L, 2L);
     }
 }

@@ -45,6 +45,7 @@ import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AudioWebSocketHandler Netty WebSocket Streaming Tests")
@@ -397,6 +398,52 @@ class AudioWebSocketHandlerTest {
 
         assertThat(sessionRegistry.hasWebSocketSession(sessionId)).isFalse();
         verify(session).close(CloseStatus.SERVER_ERROR);
+    }
+
+    @Test
+    @DisplayName(
+            "Closes caller WebSocket with 1000 NORMAL after final HANDOFF_COMPLETED frame flushes")
+    void gracefulCompletion_closesWebSocketWithNormalAfterOutboundFlushes() {
+        CallSessionId sessionId = CallSessionId.generate();
+        CallSession mockSession = CallSession.start(sessionId, Instant.now());
+        when(manageCallSessionUseCase.getSession(sessionId)).thenReturn(Optional.of(mockSession));
+
+        Sinks.Many<WebSocketMessage> inboundSink = Sinks.many().unicast().onBackpressureBuffer();
+        WebSocketSession session =
+                createMockSession("/ws/calls/" + sessionId + "/audio", inboundSink.asFlux());
+
+        ByteBuf finalBuf = PooledByteBufAllocator.DEFAULT.directBuffer(16);
+        finalBuf.writeBytes("HANDOFF_COMPLETE".getBytes(StandardCharsets.UTF_8));
+        WebSocketMessage finalMessage =
+                new WebSocketMessage(WebSocketMessage.Type.TEXT, bufferFactory.wrap(finalBuf));
+
+        when(session.send(any()))
+                .thenAnswer(
+                        inv -> {
+                            Flux<WebSocketMessage> flux = inv.getArgument(0);
+                            assertThat(
+                                            sessionRegistry.emitFinalMessageAndComplete(
+                                                    sessionId, finalMessage))
+                                    .isTrue();
+                            return flux.doOnNext(NettyBufferReleaser::release).then();
+                        });
+        when(session.close(any(CloseStatus.class)))
+                .thenAnswer(
+                        inv -> {
+                            inboundSink.tryEmitComplete();
+                            return Mono.empty();
+                        });
+
+        handler.handle(session).block();
+
+        verify(session)
+                .close(
+                        argThat(
+                                status ->
+                                        status.getCode() == CloseStatus.NORMAL.getCode()
+                                                && "Handoff completed".equals(status.getReason())));
+        assertThat(finalBuf.refCnt()).isZero();
+        assertThat(sessionRegistry.hasWebSocketSession(sessionId)).isFalse();
     }
 
     @Test

@@ -3,14 +3,18 @@ package com.voicepulse.gateway.infrastructure.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
+import com.voicepulse.gateway.domain.model.CallSession;
+import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
 import com.voicepulse.gateway.infrastructure.kafka.consumer.CallControlSignalingConsumer;
 import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.model.CallSessionId;
 import java.time.Instant;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -74,6 +78,25 @@ class GatewayKafkaControlConsumerConfigurationTest {
                                         @Override
                                         public void handleOperatorDisconnected(
                                                 CallSessionId sessionId, String operatorId) {}
+                                    })
+                    .withBean(
+                            ManageCallSessionUseCase.class,
+                            () ->
+                                    new ManageCallSessionUseCase() {
+                                        @Override
+                                        public CallSession startSession(CallSessionId sessionId) {
+                                            return CallSession.start(sessionId, Instant.now());
+                                        }
+
+                                        @Override
+                                        public void terminateSession(
+                                                CallSessionId sessionId, DisconnectReason reason) {}
+
+                                        @Override
+                                        public Optional<CallSession> getSession(
+                                                CallSessionId sessionId) {
+                                            return Optional.empty();
+                                        }
                                     })
                     .withUserConfiguration(CallControlSignalingConsumer.class);
 

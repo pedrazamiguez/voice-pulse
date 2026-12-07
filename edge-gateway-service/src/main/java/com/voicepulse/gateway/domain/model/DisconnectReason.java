@@ -12,5 +12,8 @@ public enum DisconnectReason {
     PROTOCOL_ERROR,
 
     /** Gateway node is shutting down. */
-    SERVER_SHUTDOWN
+    SERVER_SHUTDOWN,
+
+    /** Operator completed the handoff and closed the call cleanly. */
+    OPERATOR_COMPLETED
 }
