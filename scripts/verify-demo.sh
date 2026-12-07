@@ -13,6 +13,7 @@ log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 log_fail() { echo -e "${RED}[FAIL]${NC} $1"; exit 1; }
 
 DEMO_MODE="${DEMO_MODE:-local}"
+DEMO_OBSERVABILITY="${DEMO_OBSERVABILITY:-false}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -20,8 +21,12 @@ while [[ $# -gt 0 ]]; do
             DEMO_MODE="${2:-}"
             shift 2
             ;;
+        --observability)
+            DEMO_OBSERVABILITY="true"
+            shift
+            ;;
         *)
-            log_fail "Unknown argument: $1 (supported: --mode <local|hybrid|mock|cloud>)"
+            log_fail "Unknown argument: $1 (supported: --mode <local|hybrid|mock|cloud>, --observability)"
             ;;
     esac
 done
@@ -31,6 +36,14 @@ case "$DEMO_MODE" in
         ;;
     *)
         log_fail "Unsupported DEMO_MODE='${DEMO_MODE}'. Expected one of: local, hybrid, mock, cloud"
+        ;;
+esac
+
+case "$DEMO_OBSERVABILITY" in
+    true|false)
+        ;;
+    *)
+        log_fail "Unsupported DEMO_OBSERVABILITY='${DEMO_OBSERVABILITY}'. Expected one of: true, false"
         ;;
 esac
 
@@ -94,7 +107,7 @@ wait_for_http() {
     log_fail "${name} did not respond at ${url} within ${max_wait_sec}s"
 }
 
-log_info "Verifying VoicePulse Demo Stack (DEMO_MODE=${DEMO_MODE})..."
+log_info "Verifying VoicePulse Demo Stack (DEMO_MODE=${DEMO_MODE}, DEMO_OBSERVABILITY=${DEMO_OBSERVABILITY})..."
 
 # 1. Core Infrastructure
 wait_for_healthy "voicepulse-kafka" 60
@@ -164,7 +177,87 @@ if [[ "$console_config" != *"$expected_ws"* ]]; then
 fi
 log_success "Operator Console bridge URL verified (${expected_ws})"
 
+# 6. Optional Observability Profile (when DEMO_OBSERVABILITY=true)
+if [ "$DEMO_OBSERVABILITY" = "true" ]; then
+    log_info "Verifying optional observability stack (OTel Collector, Prometheus, Grafana)..."
+    wait_for_healthy "voicepulse-prometheus" 60
+    wait_for_healthy "voicepulse-grafana" 60
+    wait_for_http "OTel Collector health" "http://localhost:13133/" 30
+    wait_for_http "OTel Collector Prometheus exporter" "http://localhost:8889/metrics" 30
+
+    for svc in "edge-gateway-service:8080" "conversation-engine:8081" "routing-handoff-service:8082"; do
+        name="${svc%%:*}"
+        port="${svc##*:}"
+        prom=$(curl -fsS "http://localhost:${port}/actuator/prometheus")
+        [[ "$prom" == *'jvm_buffer_total_capacity_bytes'* ]] || log_fail "${name} missing jvm_buffer_total_capacity_bytes"
+        [[ "$prom" == *'voicepulse_'* ]] || log_fail "${name} missing voicepulse_* metrics"
+        log_success "${name} /actuator/prometheus exposes VoicePulse and Netty direct memory metrics"
+    done
+
+    log_info "Verifying Prometheus active targets (retrying up to 30s for initial scrape)..."
+    targets_ready=false
+    for _ in $(seq 1 15); do
+        targets_json=$(curl -fsS "http://localhost:9090/api/v1/targets")
+        if python3 - "$targets_json" <<'PYEOF'
+import json, sys
+data = json.loads(sys.argv[1])
+active = data["data"]["activeTargets"]
+jobs = {t["labels"]["job"]: t["health"] for t in active}
+required = [
+    "edge-gateway-service",
+    "conversation-engine",
+    "routing-handoff-service",
+    "otel-collector",
+    "prometheus",
+]
+missing_or_down = [j for j in required if jobs.get(j) != "up"]
+if missing_or_down:
+    sys.exit(1)
+print("All required Prometheus targets are UP:", ", ".join(required))
+PYEOF
+        then
+            targets_ready=true
+            break
+        fi
+        sleep 2
+    done
+    if [ "$targets_ready" != "true" ]; then
+        log_fail "Required Prometheus targets did not all report UP within 30s"
+    fi
+    log_success "Prometheus targets verified UP"
+
+    log_info "Verifying Prometheus alert rules..."
+    rules_json=$(curl -fsS "http://localhost:9090/api/v1/rules")
+    python3 - "$rules_json" <<'PYEOF'
+import json, sys
+data = json.loads(sys.argv[1])
+alerts = {
+    rule["name"]
+    for group in data["data"]["groups"]
+    for rule in group["rules"]
+    if rule.get("type") == "alerting"
+}
+expected = {"HighConsumerLag", "NettyDirectMemoryLeak", "TTFADegradation", "ExcessiveAudioDrops"}
+missing = expected - alerts
+assert not missing, f"Missing Prometheus alert rules: {missing}"
+print("Loaded Prometheus alert rules:", ", ".join(sorted(alerts)))
+PYEOF
+    log_success "Prometheus SLO alert rules verified"
+
+    log_info "Verifying Grafana datasource and dashboard provisioning..."
+    gf_auth="admin:${GF_ADMIN_PASSWORD:-voicepulse}"
+    curl -fsS -u "$gf_auth" "http://localhost:3000/api/datasources/uid/prometheus" | grep -q '"uid":"prometheus"' || \
+        log_fail "Grafana Prometheus datasource not provisioned"
+    curl -fsS -u "$gf_auth" "http://localhost:3000/api/dashboards/uid/voicepulse-telephony-metrics" | grep -q '"uid":"voicepulse-telephony-metrics"' || \
+        log_fail "Grafana telephony-metrics dashboard not provisioned"
+    log_success "Grafana datasource and telephony-metrics dashboard provisioned"
+fi
+
 echo ""
-log_success "VoicePulse live demo stack verified end-to-end (DEMO_MODE=${DEMO_MODE})!"
+log_success "VoicePulse live demo stack verified end-to-end (DEMO_MODE=${DEMO_MODE}, DEMO_OBSERVABILITY=${DEMO_OBSERVABILITY})!"
 log_info "Caller Softphone: http://localhost:8080/softphone/"
 log_info "Operator Console: http://localhost:8082/console/"
+if [ "$DEMO_OBSERVABILITY" = "true" ]; then
+    log_info "Grafana:          http://localhost:3000"
+    log_info "Prometheus:       http://localhost:9090"
+fi

@@ -39,6 +39,9 @@ Operator Web Console (:8082/console/) ──────────────
 | **Kokoro-FastAPI CPU** | `8880` | `POST /v1/audio/speech` | OpenAI-compatible CPU Text-to-Speech (`local`, `hybrid` modes) |
 | **Ollama LLM** | `11434` | `POST /v1/chat/completions` | Local Llama 3.1 tool-calling inference (`local` mode) |
 | **Kafka KRaft / Redis / Postgres** | `9092` / `6379` / `5432` | TCP | Event streaming backbone, presence/queue state, durable handoff storage |
+| **Grafana** *(optional `observability`)* | `3000` | `http://localhost:3000` | Live VoicePulse telephony metrics & SLO dashboards (`DEMO_OBSERVABILITY=true`) |
+| **Prometheus** *(optional `observability`)* | `9090` | `http://localhost:9090` | Actuator & OTel metrics scraping + SLO alert rules (`DEMO_OBSERVABILITY=true`) |
+| **OTel Collector** *(optional `observability`)* | `4317` / `4318` / `8889` / `13133` | gRPC / HTTP / Prometheus / Health | OTLP trace ingestion (`4317`/`4318`), Kafka metrics exporter (`8889`), health (`13133`) |
 
 ---
 
@@ -68,12 +71,27 @@ make demo DEMO_MODE=mock
 # External cloud OpenAI-compatible mode (populate AI/STT/TTS_* in .env.local first)
 make demo DEMO_MODE=cloud
 
-# Verify all containers, MCP /health, Actuator /actuator/health, and active AI sidecars
-make verify-demo DEMO_MODE=local   # match the DEMO_MODE you started
+# Optional: Enable live Grafana, Prometheus, and OTel W3C tracing alongside any mode
+make demo DEMO_OBSERVABILITY=true                     # local AI + observability
+make demo DEMO_MODE=hybrid DEMO_OBSERVABILITY=true   # hybrid voice + observability
+make demo DEMO_MODE=mock DEMO_OBSERVABILITY=true     # mock smoke + observability
+make demo DEMO_MODE=cloud DEMO_OBSERVABILITY=true    # cloud AI + observability
 
-# Tear down all demo services (including profiled AI sidecars)
+# Verify all containers, MCP /health, Actuator /actuator/health, active AI sidecars,
+# and (when DEMO_OBSERVABILITY=true) Prometheus targets/alerts & Grafana provisioning
+make verify-demo DEMO_MODE=local   # add DEMO_OBSERVABILITY=true if started with observability
+
+# Tear down all demo services (including profiled AI and observability sidecars)
 make demo-down
 ```
+
+### Live Observability (`DEMO_OBSERVABILITY=true`)
+
+Pass `DEMO_OBSERVABILITY=true` to attach the `observability` Docker Compose profile (`otel-collector`, `prometheus`, `grafana`) and automatically switch `OTEL_TRACING_EXPORT_ENABLED=true` on `edge-gateway-service`, `conversation-engine`, and `routing-handoff-service`:
+
+* **Grafana Dashboards:** Open **http://localhost:3000** and sign in with username `admin` and password `voicepulse` (override via `GF_ADMIN_PASSWORD`). The pre-provisioned **`VoicePulse Telephony Metrics`** dashboard (`uid: voicepulse-telephony-metrics`) displays active calls, TTFA latency, Netty direct memory utilization, Kafka consumer lag, and audio drop rates.
+* **Prometheus Targets & Alerts:** Open **http://localhost:9090/targets** and **http://localhost:9090/alerts** to inspect live scrapes across all three microservices and `otel-collector`, plus SLO alert rules (`HighConsumerLag`, `NettyDirectMemoryLeak`, `TTFADegradation`, `ExcessiveAudioDrops`).
+* **W3C Distributed Tracing Tuning:** Traces export via OTLP/HTTP to `http://otel-collector:4318/v1/traces` at `1.0` sampling probability by default (`OTEL_TRACING_SAMPLING_PROBABILITY=1.0`). Override `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACING_EXPORT_ENABLED`, or `OTEL_TRACING_SAMPLING_PROBABILITY` via environment variables or `.env.local` if needed.
 
 ---
 
@@ -168,4 +186,4 @@ Use any of the preloaded SkyWay Airlines disruption fixtures during the live cal
 | **Operator Console cannot connect audio bridge** | `GATEWAY_WS_BASE_URL` pointing to an internal Docker hostname | Verify `GET http://localhost:8082/api/operators/console/config` returns `ws://localhost:8080`. `docker-compose.demo.yml` sets `GATEWAY_WS_BASE_URL=ws://localhost:8080` by default. |
 | **Caller hears their own voice echoed immediately** | `GATEWAY_KAFKA_ECHO_ON_ACK=true` enabled | Ensure `GATEWAY_KAFKA_ECHO_ON_ACK=false` (default in `docker-compose.demo.yml`). |
 | **`ollama-init` taking several minutes on first boot** | Initial 4.7 GB `llama3.1` pull | Wait for `docker logs -f voicepulse-ollama-init` to complete once (cached in `voicepulse_ollama_data`), or use `make demo DEMO_MODE=hybrid` for instant CPU-friendly voice demos. |
-| **Port already in use (`8080`, `8081`, `8082`, `9092`, `6379`, `5432`)** | Previous `docker-compose.yml` or `docker-compose.infra.yml` stack still running | Run `make docker-stack-down` / `make docker-infra-down` or `make demo-down` before starting. |
+| **Port already in use (`8080`, `8081`, `8082`, `9092`, `6379`, `5432`, or observability `3000`, `9090`, `4317`, `4318`, `8888`, `8889`, `13133`)** | Previous `docker-compose.yml` or `docker-compose.infra.yml` stack still running | Run `make docker-stack-down` / `make docker-infra-down` or `make demo-down` before starting. |
