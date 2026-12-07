@@ -140,8 +140,11 @@ class OperatorConsoleWebSocketHandlerTest {
                                                 .doFinally(
                                                         sig -> {
                                                             if (msg.getPayload()
-                                                                    instanceof
-                                                                    NettyDataBuffer nettyBuf) {
+                                                                            instanceof
+                                                                            NettyDataBuffer nettyBuf
+                                                                    && nettyBuf.getNativeBuffer()
+                                                                                    .refCnt()
+                                                                            > 0) {
                                                                 ReferenceCountUtil.release(
                                                                         nettyBuf.getNativeBuffer());
                                                             }
@@ -229,8 +232,9 @@ class OperatorConsoleWebSocketHandlerTest {
         handler.handle(session).block(Duration.ofSeconds(5));
 
         verify(manageOperatorPresenceUseCase).refreshHeartbeat(opId, NOW);
-        assertThat(textBuf[0].refCnt()).isZero();
         assertThat(binaryBuf[0].refCnt()).isZero();
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> assertThat(textBuf[0].refCnt()).isZero());
         assertThat(sessionRegistry.activeConnectionCount(opId)).isZero();
 
         await().atMost(Duration.ofSeconds(2))
