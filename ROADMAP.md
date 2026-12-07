@@ -5,6 +5,9 @@ This document outlines the master multi-epic roadmap for the **VoicePulse** real
 - **[RFC-0002: AI Engineering, Tooling & Automation Blueprint](docs/rfcs/RFC-0002-VOICEPULSE.md)** — Multi-agent taxonomy, SDD skills, and local RAG.
 - **[RFC-0003: Airline Disruption Hotline Scenario](docs/rfcs/RFC-0003-VOICEPULSE.md)** — High-load validation scenario for SkyWay Airlines.
 
+> [!NOTE]
+> **v1.0.0 General Availability Milestone Reached:** All 8 planned epics and the post-Epic-8 showcase readiness & observability polish gate ([#207](https://github.com/pedrazamiguez/voice-pulse/issues/207): [#209](https://github.com/pedrazamiguez/voice-pulse/issues/209), [#210](https://github.com/pedrazamiguez/voice-pulse/issues/210), [#211](https://github.com/pedrazamiguez/voice-pulse/issues/211), [#212](https://github.com/pedrazamiguez/voice-pulse/issues/212), [#217](https://github.com/pedrazamiguez/voice-pulse/issues/217)) are complete and verified.
+
 ---
 
 ## 1. Roadmap Status Overview

@@ -81,9 +81,9 @@ flowchart TD
     - JUnit 5 (`org.junit.jupiter`), AssertJ (`assertj-core`), Mockito.
   - `.gitignore`, `.editorconfig`, and directory skeletons with `package-info.java` files.
 * **Acceptance Criteria:**
-  - [ ] `mvn clean compile` succeeds across all submodules.
-  - [ ] Java 21 toolchain validation enforced in root POM.
-  - [ ] No circular dependencies between modules.
+  - [x] `mvn clean compile` succeeds across all submodules.
+  - [x] Java 21 toolchain validation enforced in root POM.
+  - [x] No circular dependencies between modules.
 
 ---
 
@@ -105,9 +105,9 @@ flowchart TD
     - Integrated compiler flags for multithreading safety, null checks, and unclosed resources.
     - `config/spotbugs/exclude.xml` and `config/checkstyle/checkstyle.xml`.
 * **Acceptance Criteria:**
-  - [ ] `mvn test -Dtest=ArchitectureTest` passes.
-  - [ ] `mvn spotless:check` and `mvn spotless:apply` format Java code cleanly.
-  - [ ] ArchUnit fails builds if an illegal framework import is added to a domain package.
+  - [x] `mvn test -Dtest=ArchitectureTest` passes.
+  - [x] `mvn spotless:check` and `mvn spotless:apply` format Java code cleanly.
+  - [x] ArchUnit fails builds if an illegal framework import is added to a domain package.
 
 ---
 
@@ -128,9 +128,9 @@ flowchart TD
     - **PostgreSQL 16 (Alpine)**: Database `voicepulse`, user `voicepulse`, persistent volume.
     - Initialization script (`init-db.sql`) setting up tables with JSONB support for disruption tickets.
 * **Acceptance Criteria:**
-  - [ ] `docker compose -f docker-compose.infra.yml up -d` starts all 3 services healthy within 30 seconds.
-  - [ ] Kafka topics are created automatically on container startup.
-  - [ ] PostgreSQL accepts connections and mounts schemas cleanly.
+  - [x] `docker compose -f docker-compose.infra.yml up -d` starts all 3 services healthy within 30 seconds.
+  - [x] Kafka topics are created automatically on container startup.
+  - [x] PostgreSQL accepts connections and mounts schemas cleanly.
 
 ---
 
@@ -152,9 +152,9 @@ flowchart TD
     - Executes `make fast-check` on staged Java files prior to commit.
     - Blocks commit if formatting, ArchUnit, or line limits are violated.
 * **Acceptance Criteria:**
-  - [ ] `make setup` installs `.git/hooks/pre-commit` with executable permissions.
-  - [ ] `make fast-check` runs cleanly and reports status with colored terminal output.
-  - [ ] Staging an unformatted or rule-violating file causes `git commit` to abort.
+  - [x] `make setup` installs `.git/hooks/pre-commit` with executable permissions.
+  - [x] `make fast-check` runs cleanly and reports status with colored terminal output.
+  - [x] Staging an unformatted or rule-violating file causes `git commit` to abort.
 
 ---
 
@@ -176,9 +176,9 @@ flowchart TD
     - `03-netty-bytebuf-safety.md`
     - `04-kafka-partitioning.md`
 * **Acceptance Criteria:**
-  - [ ] `AGENTS.md` is present at repository root.
-  - [ ] `.agents/rules/` contains all 4 focused rule documents.
-  - [ ] Rules strictly align with ArchUnit assertions in `ArchitectureTest.java`.
+  - [x] `AGENTS.md` is present at repository root.
+  - [x] `.agents/rules/` contains all 4 focused rule documents.
+  - [x] Rules strictly align with ArchUnit assertions in `ArchitectureTest.java`.
 
 ---
 
@@ -198,8 +198,8 @@ flowchart TD
     - Workflow: Runs ArchUnit, audits file line counts (`wc -l <= 600`), runs Spotless and SpotBugs.
   - Supporting skills: `vp-replan-issue`, `vp-address-sonar-issues`, `vp-address-pr-comments`.
 * **Acceptance Criteria:**
-  - [ ] All skill files contain valid YAML frontmatter (`name`, `description`, `arguments`).
-  - [ ] Skill steps are reproducible and reference existing project scripts.
+  - [x] All skill files contain valid YAML frontmatter (`name`, `description`, `arguments`).
+  - [x] Skill steps are reproducible and reference existing project scripts.
 
 ---
 
@@ -218,9 +218,9 @@ flowchart TD
     - `scripts/rag_mcp_server.py`: FastMCP stdio server exposing `search_project_knowledge(query)` and `get_doc_section(path, title)`.
     - `scripts/ai-setup.sh`: Automated script to install `uv`, build the index, and register the MCP server.
 * **Acceptance Criteria:**
-  - [ ] `uv run scripts/rag_indexer.py` generates `.cache/voicepulse_rag.db` without cloud API keys or GPU.
-  - [ ] Hybrid BM25 + dense vector query returns relevant documentation snippets in under 100ms.
-  - [ ] `scripts/ai-setup.sh` is idempotent and executable.
+  - [x] `uv run scripts/rag_indexer.py` generates `.cache/voicepulse_rag.db` without cloud API keys or GPU.
+  - [x] Hybrid BM25 + dense vector query returns relevant documentation snippets in under 100ms.
+  - [x] `scripts/ai-setup.sh` is idempotent and executable.
 
 ---
 
@@ -244,9 +244,9 @@ flowchart TD
   - `.github/pull_request_template.md`:
     - Standardized PR template with ArchUnit pass checkbox, line count validation, and test results.
 * **Acceptance Criteria:**
-  - [ ] Workflows trigger on PRs targeting `main` and `develop`.
-  - [ ] Concurrency controls configured with `cancel-in-progress: true`.
-  - [ ] Pull request template is automatically presented on new PR creation.
+  - [x] Workflows trigger on PRs targeting `main` and `develop`.
+  - [x] Concurrency controls configured with `cancel-in-progress: true`.
+  - [x] Pull request template is automatically presented on new PR creation.
 
 ---
 
