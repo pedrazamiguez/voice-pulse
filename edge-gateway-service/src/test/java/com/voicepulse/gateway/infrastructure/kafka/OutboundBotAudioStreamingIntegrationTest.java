@@ -494,6 +494,64 @@ class OutboundBotAudioStreamingIntegrationTest {
         done2.get(5, TimeUnit.SECONDS);
     }
 
+    @Test
+    @DisplayName("caller WebSocket PING control frame receives PONG round-trip without leaks")
+    void callerPingReceivesPongWithoutLeaks() throws Exception {
+        CallId callId = CallId.generate();
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        List<String> receivedTextMessages = new CopyOnWriteArrayList<>();
+        Sinks.Many<String> outboundText = Sinks.many().unicast().onBackpressureBuffer();
+        Sinks.One<Void> callerStop = Sinks.one();
+
+        CompletableFuture<Void> callerDone =
+                webSocketClient
+                        .execute(
+                                callerUri(sessionId),
+                                session -> {
+                                    Mono<Void> send =
+                                            session.send(
+                                                            outboundText
+                                                                    .asFlux()
+                                                                    .takeUntilOther(
+                                                                            callerStop.asMono())
+                                                                    .map(session::textMessage))
+                                                    .then(session.close());
+                                    Mono<Void> receive =
+                                            session.receive()
+                                                    .doOnNext(
+                                                            msg -> {
+                                                                if (msg.getType()
+                                                                        == WebSocketMessage.Type
+                                                                                .TEXT) {
+                                                                    receivedTextMessages.add(
+                                                                            msg.getPayloadAsText());
+                                                                }
+                                                            })
+                                                    .then();
+                                    return Mono.when(send, receive);
+                                })
+                        .toFuture();
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () -> assertThat(sessionRegistry.hasWebSocketSession(sessionId)).isTrue());
+
+        outboundText.tryEmitNext("{\"type\":\"PING\",\"ts\":4242.25}");
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () ->
+                                assertThat(receivedTextMessages)
+                                        .anyMatch(
+                                                msg ->
+                                                        msg.contains("\"type\":\"PONG\"")
+                                                                && msg.contains(callId.toString())
+                                                                && msg.contains("4242.25")));
+
+        callerStop.tryEmitEmpty();
+        callerDone.get(5, TimeUnit.SECONDS);
+    }
+
     private CompletableFuture<Void> connectCaller(
             CallSessionId sessionId,
             Sinks.One<Void> stopSignal,

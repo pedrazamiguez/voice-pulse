@@ -119,8 +119,10 @@ public class ConversationOrchestratorService
         session.recordTurn(timestamp);
 
         CallSessionState resultingState = turnResult.targetState();
+        boolean hasSpeakableResponse =
+                turnResult.responseText() != null && !turnResult.responseText().isBlank();
         boolean shouldStreamBotSpeech =
-                !(resultingState instanceof CallSessionState.HandoffReady)
+                hasSpeakableResponse
                         && !(resultingState instanceof CallSessionState.Transferred)
                         && !(resultingState instanceof CallSessionState.Terminated);
         if (shouldStreamBotSpeech) {
