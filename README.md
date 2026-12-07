@@ -1,6 +1,6 @@
 # VoicePulse: High-Throughput Event-Driven Voice Agent Platform
 
-[![Release](https://img.shields.io/badge/Release-v0.10.0-blue.svg)](https://github.com/pedrazamiguez/voice-pulse/releases/tag/v0.10.0)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-blue.svg)](https://github.com/pedrazamiguez/voice-pulse/releases/tag/v1.0.0)
 [![Java 21](https://img.shields.io/badge/Java-21-orange.svg)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![Architecture](https://img.shields.io/badge/Architecture-Hexagonal%20%7C%20EDA-blue.svg)](docs/rfcs/RFC-0001-VOICEPULSE.md)
@@ -147,7 +147,7 @@ voice-pulse/
 
 ## 6. Project Roadmap & Epics
 
-The platform is engineered across 8 phase-gated epics through the [**v0.10.0**](CHANGELOG.md) release milestone. For detailed phase breakdowns, tracked GitHub issues, and execution plans, see [**ROADMAP.md**](ROADMAP.md) and [**CHANGELOG.md**](CHANGELOG.md).
+The platform is engineered across 8 phase-gated epics through the [**v1.0.0**](CHANGELOG.md) GA release milestone. For detailed phase breakdowns, tracked GitHub issues, and execution plans, see [**ROADMAP.md**](ROADMAP.md) and [**CHANGELOG.md**](CHANGELOG.md).
 
 | Epic | Focus Area | Status |
 | :--- | :--- | :---: |
@@ -173,7 +173,7 @@ For in-depth technical blueprints, review the repository RFCs:
 
 ## 8. Developer Quickstart
 
-Run the **v0.10.0** VoicePulse platform locally:
+Run the **v1.0.0** VoicePulse platform locally:
 
 ```bash
 # 1. First-time setup (provisions git hooks, local infra, and AI tooling)
