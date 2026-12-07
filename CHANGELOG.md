@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tooling & Infrastructure
 - ci(release): enforce minor/non-downgrading develop snapshot bumps and hotfix patch versioning ([#214](https://github.com/pedrazamiguez/voice-pulse/issues/214))
+- chore(showcase): demo readiness, voice UX polish, and observability integration ([#207](https://github.com/pedrazamiguez/voice-pulse/issues/207))
 
 ### Documentation
 - docs(readme): align Operator Console label in README architecture diagram ([#212](https://github.com/pedrazamiguez/voice-pulse/issues/212))
