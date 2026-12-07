@@ -46,6 +46,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -188,6 +189,88 @@ class ConversationOrchestratorServiceTest {
                         TranscriptSpeaker.BOT, TranscriptSpeaker.CALLER, TranscriptSpeaker.BOT);
         verify(outboundAudioStreamingService)
                 .streamResponseAsync(eq(callId), eq("Please confirm."), eq(now));
+    }
+
+    @Test
+    @DisplayName(
+            "progressTurn streams TTS prompt and marks BOT_SPEAKING when transitioning to"
+                    + " HandoffReady")
+    void progressTurn_handoffReadyWithPrompt_streamsBotSpeechAndPublishesEvents() {
+        ConversationSession session = service.startConversation(callId, now);
+        session.promptPassengerDetails(1);
+        session.awaitBookingConfirmation("A8F9X2", now);
+        session.confirmBooking("A8F9X2", "Elena Vance", "SW-104", now);
+        session.pollDomainEvents();
+        Mockito.clearInvocations(statePublisher, outboundAudioStreamingService);
+
+        String confirmationPrompt =
+                "Connecting you to an agent now for your rebooking on flight SW-104.";
+        CallSessionState.HandoffReady handoffReady =
+                new CallSessionState.HandoffReady("ticket-210", "DISRUPTION_SPECIALIST");
+
+        when(dialogProcessor.processTurn(eq(session), eq("next available"), eq(now)))
+                .thenAnswer(
+                        invocation -> {
+                            ConversationSession s = invocation.getArgument(0);
+                            s.prepareHandoff("ticket-210", "DISRUPTION_SPECIALIST");
+                            return new DialogTurnResult(
+                                    confirmationPrompt, handoffReady, Optional.empty(), 350_000L);
+                        });
+
+        ConversationSession updated = service.progressTurn(callId, "next available", now);
+
+        assertThat(updated.state()).isEqualTo(handoffReady);
+        assertThat(updated.turnPhase()).isEqualTo(TurnPhase.BOT_SPEAKING);
+
+        verify(statePublisher).publishStateTransition(transitionCaptor.capture());
+        assertThat(transitionCaptor.getValue().newState()).isEqualTo(handoffReady);
+
+        verify(statePublisher, times(2)).publishTranscriptTurn(transcriptTurnCaptor.capture());
+        assertThat(transcriptTurnCaptor.getAllValues())
+                .extracting(e -> e.turn().speaker(), e -> e.turn().text())
+                .containsExactly(
+                        Tuple.tuple(TranscriptSpeaker.CALLER, "next available"),
+                        Tuple.tuple(TranscriptSpeaker.BOT, confirmationPrompt));
+
+        verify(outboundAudioStreamingService)
+                .streamResponseAsync(eq(callId), eq(confirmationPrompt), eq(now));
+    }
+
+    @Test
+    @DisplayName(
+            "progressTurn skips TTS streaming when resulting state is Transferred or Terminated")
+    void progressTurn_transferredOrTerminated_doesNotStreamBotSpeech() {
+        ConversationSession session = service.startConversation(callId, now);
+        session.promptPassengerDetails(1);
+        session.awaitBookingConfirmation("A8F9X2", now);
+        session.confirmBooking("A8F9X2", "Elena Vance", "SW-104", now);
+        session.prepareHandoff("ticket-210", "DISRUPTION_SPECIALIST");
+        session.pollDomainEvents();
+        Mockito.clearInvocations(outboundAudioStreamingService);
+
+        CallSessionState.Transferred transferred = new CallSessionState.Transferred("op-210", now);
+        when(dialogProcessor.processTurn(eq(session), eq("thanks"), eq(now)))
+                .thenAnswer(
+                        invocation -> {
+                            ConversationSession s = invocation.getArgument(0);
+                            s.transferToOperator("op-210", now);
+                            return new DialogTurnResult(
+                                    "Transferring now.", transferred, Optional.empty(), 200_000L);
+                        });
+
+        ConversationSession afterTransfer = service.progressTurn(callId, "thanks", now);
+        assertThat(afterTransfer.turnPhase()).isEqualTo(TurnPhase.LISTENING);
+
+        CallSessionState.Terminated terminated =
+                new CallSessionState.Terminated("CALLER_GOODBYE", now);
+        when(dialogProcessor.processTurn(eq(session), eq("bye"), eq(now)))
+                .thenReturn(
+                        new DialogTurnResult("Goodbye.", terminated, Optional.empty(), 150_000L));
+
+        ConversationSession afterTerminated = service.progressTurn(callId, "bye", now);
+        assertThat(afterTerminated.turnPhase()).isEqualTo(TurnPhase.LISTENING);
+
+        verify(outboundAudioStreamingService, never()).streamResponseAsync(any(), any(), any());
     }
 
     @Test

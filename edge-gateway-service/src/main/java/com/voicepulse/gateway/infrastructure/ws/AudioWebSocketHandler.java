@@ -9,6 +9,7 @@ import com.voicepulse.gateway.infrastructure.tracing.WebSocketTraceSession;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.AudioFormat;
 import com.voicepulse.shared.model.CallSessionId;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.NonNull;
@@ -41,6 +42,7 @@ public class AudioWebSocketHandler implements WebSocketHandler {
     private final @NonNull ConcurrentSessionRegistry sessionRegistry;
     private final @NonNull WebSocketCallUriParser uriParser;
     private final @NonNull WebSocketTraceBridge traceBridge;
+    private final @NonNull CallerControlPingResponder pingResponder;
 
     @Override
     public Mono<Void> handle(WebSocketSession session) {
@@ -126,6 +128,10 @@ public class AudioWebSocketHandler implements WebSocketHandler {
             WebSocketTraceSession traceSession,
             AtomicLong sequenceCounter,
             WebSocketMessage message) {
+        if (message.getType() == WebSocketMessage.Type.TEXT) {
+            return processTextMessage(session, sessionId, message);
+        }
+
         if (message.getType() != WebSocketMessage.Type.BINARY) {
             NettyBufferReleaser.release(message);
             return Mono.empty();
@@ -166,6 +172,33 @@ public class AudioWebSocketHandler implements WebSocketHandler {
             manageCallSessionUseCase.terminateSession(sessionId, DisconnectReason.PROTOCOL_ERROR);
             return session.close(
                     CloseStatus.SERVER_ERROR.withReason("Audio frame processing failed"));
+        } finally {
+            NettyBufferReleaser.release(dataBuffer);
+        }
+    }
+
+    private Mono<Void> processTextMessage(
+            WebSocketSession session, CallSessionId sessionId, WebSocketMessage message) {
+        DataBuffer dataBuffer = message.getPayload();
+        DataBufferUtils.retain(dataBuffer);
+        int readableBytes = dataBuffer.readableByteCount();
+
+        if (readableBytes > AudioChunk.MAX_CHUNK_SIZE_BYTES) {
+            log.warn(
+                    "DoS Guard: Text frame size exceeds limit: {} bytes > {} bytes",
+                    readableBytes,
+                    AudioChunk.MAX_CHUNK_SIZE_BYTES);
+            NettyBufferReleaser.release(dataBuffer);
+            manageCallSessionUseCase.terminateSession(sessionId, DisconnectReason.PROTOCOL_ERROR);
+            return session.close(new CloseStatus(1009, "Payload exceeds 64 KB limit"));
+        }
+
+        try {
+            byte[] payloadBytes = new byte[readableBytes];
+            dataBuffer.read(payloadBytes);
+            String rawText = new String(payloadBytes, StandardCharsets.UTF_8);
+            pingResponder.tryHandlePing(sessionId, session, rawText);
+            return Mono.empty();
         } finally {
             NettyBufferReleaser.release(dataBuffer);
         }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -53,6 +54,8 @@ class AudioWebSocketHandlerTest {
 
     @Mock private ManageCallSessionUseCase manageCallSessionUseCase;
 
+    @Mock private CallerControlPingResponder pingResponder;
+
     private ConcurrentSessionRegistry sessionRegistry;
     private WebSocketCallUriParser uriParser;
     private AudioWebSocketHandler handler;
@@ -68,7 +71,8 @@ class AudioWebSocketHandlerTest {
                         manageCallSessionUseCase,
                         sessionRegistry,
                         uriParser,
-                        new NoOpWebSocketTraceBridge());
+                        new NoOpWebSocketTraceBridge(),
+                        pingResponder);
         bufferFactory = new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
     }
 
@@ -239,6 +243,56 @@ class AudioWebSocketHandlerTest {
         handler.handle(session).block();
 
         verify(ingestAudioChunkUseCase, never()).ingestAudioChunk(any());
+        verify(pingResponder).tryHandlePing(sessionId, session, "text content");
+        assertThat(byteBuf.refCnt()).isZero();
+    }
+
+    @Test
+    @DisplayName("TEXT PING frame triggers CallerControlPingResponder and releases inbound ByteBuf")
+    void textPingFrame_triggersPingResponderAndReleasesByteBuf() {
+        CallSessionId sessionId = CallSessionId.generate();
+        CallSession mockSession = CallSession.start(sessionId, Instant.now());
+        when(manageCallSessionUseCase.getSession(sessionId)).thenReturn(Optional.of(mockSession));
+
+        String pingJson = "{\"type\":\"PING\",\"ts\":1042.5}";
+        byte[] pingBytes = pingJson.getBytes(StandardCharsets.UTF_8);
+        ByteBuf byteBuf = PooledByteBufAllocator.DEFAULT.buffer(pingBytes.length);
+        byteBuf.writeBytes(pingBytes);
+        NettyDataBuffer dataBuffer = bufferFactory.wrap(byteBuf);
+        WebSocketMessage textMsg = new WebSocketMessage(WebSocketMessage.Type.TEXT, dataBuffer);
+
+        WebSocketSession session =
+                createMockSession("/ws/calls/" + sessionId + "/audio", Flux.just(textMsg));
+
+        handler.handle(session).block();
+
+        verify(pingResponder).tryHandlePing(eq(sessionId), eq(session), eq(pingJson));
+        verify(ingestAudioChunkUseCase, never()).ingestAudioChunk(any());
+        assertThat(byteBuf.refCnt()).isZero();
+    }
+
+    @Test
+    @DisplayName("Oversized TEXT frame exceeding 64 KB is rejected with 1009 and releases ByteBuf")
+    void oversizedTextFrame_rejectedWith1009AndReleasesByteBuf() {
+        CallSessionId sessionId = CallSessionId.generate();
+        CallSession mockSession = CallSession.start(sessionId, Instant.now());
+        when(manageCallSessionUseCase.getSession(sessionId)).thenReturn(Optional.of(mockSession));
+
+        int oversizedLength = AudioChunk.MAX_CHUNK_SIZE_BYTES + 1;
+        ByteBuf byteBuf = PooledByteBufAllocator.DEFAULT.buffer(oversizedLength);
+        byteBuf.writeBytes(new byte[oversizedLength]);
+        NettyDataBuffer dataBuffer = bufferFactory.wrap(byteBuf);
+        WebSocketMessage textMsg = new WebSocketMessage(WebSocketMessage.Type.TEXT, dataBuffer);
+
+        WebSocketSession session =
+                createMockSession("/ws/calls/" + sessionId + "/audio", Flux.just(textMsg));
+
+        handler.handle(session).block();
+
+        verify(session).close(argThat(status -> status.getCode() == 1009));
+        verify(manageCallSessionUseCase)
+                .terminateSession(sessionId, DisconnectReason.PROTOCOL_ERROR);
+        verify(pingResponder, never()).tryHandlePing(any(), any(), any());
         assertThat(byteBuf.refCnt()).isZero();
     }
 
@@ -355,7 +409,8 @@ class AudioWebSocketHandlerTest {
                                         manageCallSessionUseCase,
                                         sessionRegistry,
                                         uriParser,
-                                        new NoOpWebSocketTraceBridge()))
+                                        new NoOpWebSocketTraceBridge(),
+                                        pingResponder))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(
                         () ->
@@ -364,7 +419,8 @@ class AudioWebSocketHandlerTest {
                                         null,
                                         sessionRegistry,
                                         uriParser,
-                                        new NoOpWebSocketTraceBridge()))
+                                        new NoOpWebSocketTraceBridge(),
+                                        pingResponder))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(
                         () ->
@@ -373,7 +429,8 @@ class AudioWebSocketHandlerTest {
                                         manageCallSessionUseCase,
                                         null,
                                         uriParser,
-                                        new NoOpWebSocketTraceBridge()))
+                                        new NoOpWebSocketTraceBridge(),
+                                        pingResponder))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(
                         () ->
@@ -382,7 +439,8 @@ class AudioWebSocketHandlerTest {
                                         manageCallSessionUseCase,
                                         sessionRegistry,
                                         null,
-                                        new NoOpWebSocketTraceBridge()))
+                                        new NoOpWebSocketTraceBridge(),
+                                        pingResponder))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(
                         () ->
@@ -391,6 +449,17 @@ class AudioWebSocketHandlerTest {
                                         manageCallSessionUseCase,
                                         sessionRegistry,
                                         uriParser,
+                                        null,
+                                        pingResponder))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(
+                        () ->
+                                new AudioWebSocketHandler(
+                                        ingestAudioChunkUseCase,
+                                        manageCallSessionUseCase,
+                                        sessionRegistry,
+                                        uriParser,
+                                        new NoOpWebSocketTraceBridge(),
                                         null))
                 .isInstanceOf(NullPointerException.class);
     }

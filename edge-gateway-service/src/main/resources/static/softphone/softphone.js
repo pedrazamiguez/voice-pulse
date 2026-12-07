@@ -15,7 +15,7 @@ class VoicePulseSoftphone {
         this.analyserNode = null;
         this.vuAnimId = null;
         this.silentGainNode = null;
-        this.pendingTimestamps = [];
+        this.pingIntervalId = null;
 
         this.callStartTime = null;
         this.callTimerId = null;
@@ -213,6 +213,7 @@ class VoicePulseSoftphone {
                 this.setCallTurnState('CONNECTED');
                 this.startDurationTimer();
                 this.startVuMeter();
+                this.startPingProbe();
                 this.log(`WebSocket connected! Real-time audio streaming active.`, 'success');
             };
 
@@ -234,14 +235,9 @@ class VoicePulseSoftphone {
             };
 
             // 5. Worklet Outbound PCM Audio Streaming
-            this.pendingTimestamps = [];
             this.workletNode.port.onmessage = (event) => {
                 if (event.data && event.data.type === 'pcm' && this.isConnected && this.ws && this.ws.readyState === WebSocket.OPEN) {
                     const chunkBuffer = event.data.buffer;
-                    this.pendingTimestamps.push(performance.now());
-                    if (this.pendingTimestamps.length > 500) {
-                        this.pendingTimestamps.shift();
-                    }
                     this.ws.send(chunkBuffer);
                     this.metrics.packetsSent++;
                     this.metrics.bytesSent += chunkBuffer.byteLength;
@@ -258,11 +254,6 @@ class VoicePulseSoftphone {
     handleInboundAudio(arrayBuffer) {
         this.metrics.packetsRecv++;
         this.metrics.bytesRecv += arrayBuffer.byteLength;
-        if (this.pendingTimestamps && this.pendingTimestamps.length > 0) {
-            const sendTime = this.pendingTimestamps.shift();
-            const rtt = Math.round(performance.now() - sendTime);
-            this.metrics.latencyMs = rtt;
-        }
         this.updateTelemetryDom();
 
         if (!arrayBuffer || arrayBuffer.byteLength < 2) {
@@ -338,6 +329,13 @@ class VoicePulseSoftphone {
                     this.setCallTurnState(handoffState);
                     this.appendCaption('SYSTEM', handoffText, msg.timestamp);
                     this.log(handoffText, 'success');
+                    break;
+                }
+                case 'PONG': {
+                    if (typeof msg.ts === 'number' && Number.isFinite(msg.ts)) {
+                        this.metrics.latencyMs = Math.max(0, Math.round(performance.now() - msg.ts));
+                        this.updateTelemetryDom();
+                    }
                     break;
                 }
                 default:
@@ -495,6 +493,30 @@ class VoicePulseSoftphone {
         this.vuAnimId = requestAnimationFrame(updateVu);
     }
 
+    startPingProbe() {
+        this.stopPingProbe();
+        this.sendPingProbe();
+        this.pingIntervalId = setInterval(() => {
+            this.sendPingProbe();
+        }, 1000);
+    }
+
+    stopPingProbe() {
+        if (this.pingIntervalId) {
+            clearInterval(this.pingIntervalId);
+            this.pingIntervalId = null;
+        }
+    }
+
+    sendPingProbe() {
+        if (!this.isConnected || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            return;
+        }
+        const ts = performance.now();
+        this.metrics.lastPingTimestamp = ts;
+        this.ws.send(JSON.stringify({ type: 'PING', ts }));
+    }
+
     startDurationTimer() {
         this.callStartTime = Date.now();
         this.callTimerId = setInterval(() => {
@@ -548,7 +570,12 @@ class VoicePulseSoftphone {
             }
             this.silentGainNode = null;
         }
-        this.pendingTimestamps = [];
+        this.stopPingProbe();
+        this.metrics.lastPingTimestamp = null;
+        this.metrics.latencyMs = null;
+        if (this.dom.metricLatency) {
+            this.dom.metricLatency.textContent = '-- ms';
+        }
 
         if (this.mediaStream) {
             this.mediaStream.getTracks().forEach(track => track.stop());

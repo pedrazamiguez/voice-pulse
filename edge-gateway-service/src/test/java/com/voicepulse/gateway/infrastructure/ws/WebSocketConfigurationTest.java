@@ -31,6 +31,8 @@ class WebSocketConfigurationTest {
 
     @Mock private WebSocketTraceBridge traceBridge;
 
+    @Mock private CallerControlPingResponder pingResponder;
+
     @Mock private OperatorAudioWebSocketHandler operatorAudioHandler;
 
     @InjectMocks private AudioWebSocketHandler handler;
