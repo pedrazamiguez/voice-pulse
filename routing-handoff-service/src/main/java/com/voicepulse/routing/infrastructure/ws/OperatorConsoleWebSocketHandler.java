@@ -15,6 +15,7 @@ import com.voicepulse.routing.infrastructure.ws.dto.OperatorWsMessage;
 import com.voicepulse.routing.infrastructure.ws.dto.QueueOverviewDto;
 import com.voicepulse.routing.infrastructure.ws.mapper.OperatorConsoleMapper;
 import com.voicepulse.routing.infrastructure.ws.mapper.TranscriptContextExtractor;
+import io.netty.buffer.ByteBuf;
 import io.netty.util.ReferenceCountUtil;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -150,6 +151,7 @@ public class OperatorConsoleWebSocketHandler implements WebSocketHandler {
     private Mono<Void> processInboundMessage(
             OperatorId operatorId, String connectionId, WebSocketMessage message) {
         if (message.getType() == WebSocketMessage.Type.BINARY) {
+            releaseBuffer(message.getPayload());
             sessionRegistry.sendToConnection(
                     operatorId,
                     connectionId,
@@ -161,6 +163,7 @@ public class OperatorConsoleWebSocketHandler implements WebSocketHandler {
         }
 
         if (message.getType() != WebSocketMessage.Type.TEXT) {
+            releaseBuffer(message.getPayload());
             return Mono.empty();
         }
 
@@ -322,7 +325,10 @@ public class OperatorConsoleWebSocketHandler implements WebSocketHandler {
             return;
         }
         if (dataBuffer instanceof NettyDataBuffer nettyDataBuffer) {
-            ReferenceCountUtil.release(nettyDataBuffer.getNativeBuffer());
+            ByteBuf nativeBuffer = nettyDataBuffer.getNativeBuffer();
+            if (nativeBuffer.refCnt() > 0) {
+                ReferenceCountUtil.release(nativeBuffer);
+            }
         } else {
             DataBufferUtils.release(dataBuffer);
         }
