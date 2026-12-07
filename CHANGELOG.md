@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- feat(infra): add optional observability profile to docker-compose.demo.yml ([#211](https://github.com/pedrazamiguez/voice-pulse/issues/211))
+
 ### Fixed
 - fix(routing): deterministically release non-text WebSocket buffers in operator console handler ([#206](https://github.com/pedrazamiguez/voice-pulse/issues/206))
 - fix(conversation): harden AcousticPnrVerifier conversational tolerance and mock PNR extraction ([#209](https://github.com/pedrazamiguez/voice-pulse/issues/209))
