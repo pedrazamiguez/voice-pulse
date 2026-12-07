@@ -6,7 +6,11 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 
 import com.voicepulse.gateway.domain.model.CallSession;
+import com.voicepulse.gateway.infrastructure.ws.NettyBufferReleaser;
 import com.voicepulse.shared.model.CallSessionId;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.PooledByteBufAllocator;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import org.springframework.core.io.buffer.NettyDataBuffer;
+import org.springframework.core.io.buffer.NettyDataBufferFactory;
 import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
 import reactor.core.publisher.Flux;
@@ -258,5 +264,74 @@ class ConcurrentSessionRegistryTest {
         assertThatThrownBy(() -> registry.purgeOutboundBuffer(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("sessionId cannot be null");
+    }
+
+    @Test
+    @DisplayName(
+            "emitFinalMessageAndComplete pauses inbound, purges stale buffers, emits final"
+                    + " frame, and completes sink")
+    void emitFinalMessageAndComplete_purgesStaleBuffersAndCompletesSink() {
+        CallSessionId sessionId = CallSessionId.generate();
+        WebSocketSession mockSession = mock(WebSocketSession.class);
+        NettyDataBufferFactory nettyFactory =
+                new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
+
+        Flux<WebSocketMessage> outboundFlux = registry.registerSession(sessionId, mockSession);
+
+        ByteBuf staleBuf1 = PooledByteBufAllocator.DEFAULT.directBuffer(4);
+        staleBuf1.writeBytes(new byte[] {1, 2, 3, 4});
+        WebSocketMessage stale1 =
+                new WebSocketMessage(WebSocketMessage.Type.BINARY, nettyFactory.wrap(staleBuf1));
+
+        ByteBuf staleBuf2 = PooledByteBufAllocator.DEFAULT.directBuffer(4);
+        staleBuf2.writeBytes(new byte[] {5, 6, 7, 8});
+        WebSocketMessage stale2 =
+                new WebSocketMessage(WebSocketMessage.Type.BINARY, nettyFactory.wrap(staleBuf2));
+
+        ByteBuf finalBuf = PooledByteBufAllocator.DEFAULT.directBuffer(8);
+        finalBuf.writeBytes("COMPLETE".getBytes(StandardCharsets.UTF_8));
+        WebSocketMessage finalMsg =
+                new WebSocketMessage(WebSocketMessage.Type.TEXT, nettyFactory.wrap(finalBuf));
+
+        assertThat(registry.emitMessage(sessionId, stale1)).isTrue();
+        assertThat(registry.emitMessage(sessionId, stale2)).isTrue();
+        assertThat(registry.isGracefullyClosing(sessionId)).isFalse();
+        assertThat(registry.isBackpressurePaused(sessionId)).isFalse();
+
+        assertThat(registry.emitFinalMessageAndComplete(sessionId, finalMsg)).isTrue();
+        assertThat(registry.isGracefullyClosing(sessionId)).isTrue();
+        assertThat(registry.isBackpressurePaused(sessionId)).isTrue();
+        assertThat(staleBuf1.refCnt()).isZero();
+        assertThat(staleBuf2.refCnt()).isZero();
+        assertThat(finalBuf.refCnt()).isEqualTo(1);
+
+        StepVerifier.create(outboundFlux)
+                .expectNextMatches(
+                        msg -> {
+                            boolean matches = msg == finalMsg;
+                            NettyBufferReleaser.release(msg);
+                            return matches;
+                        })
+                .expectComplete()
+                .verify(Duration.ofSeconds(2));
+
+        assertThat(finalBuf.refCnt()).isZero();
+        registry.unregisterSession(sessionId);
+    }
+
+    @Test
+    @DisplayName("emitFinalMessageAndComplete releases Netty buffer when session is missing")
+    void emitFinalMessageAndComplete_unknownSessionReleasesBuffer() {
+        CallSessionId unknownId = CallSessionId.generate();
+        NettyDataBufferFactory nettyFactory =
+                new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
+        ByteBuf buf = PooledByteBufAllocator.DEFAULT.directBuffer(4);
+        buf.writeBytes(new byte[] {9, 8, 7, 6});
+        NettyDataBuffer wrapped = nettyFactory.wrap(buf);
+        WebSocketMessage msg = new WebSocketMessage(WebSocketMessage.Type.TEXT, wrapped);
+
+        assertThat(registry.emitFinalMessageAndComplete(unknownId, msg)).isFalse();
+        assertThat(buf.refCnt()).isZero();
+        assertThat(registry.isGracefullyClosing(unknownId)).isFalse();
     }
 }

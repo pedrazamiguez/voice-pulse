@@ -80,6 +80,18 @@ class OperatorWebConsole {
             audioVuValue: document.getElementById('audio-vu-value'),
             metricAudioSent: document.getElementById('metric-audio-sent'),
             metricAudioRecv: document.getElementById('metric-audio-recv'),
+            completedTicketsCount: document.getElementById('completed-tickets-count'),
+            btnRefreshCompleted: document.getElementById('btn-refresh-completed'),
+            completedTableBody: document.getElementById('completed-table-body'),
+            completedDetailPanel: document.getElementById('completed-detail-panel'),
+            btnCloseCompletedDetail: document.getElementById('btn-close-completed-detail'),
+            completedDetailPassenger: document.getElementById('completed-detail-passenger'),
+            completedDetailFlight: document.getElementById('completed-detail-flight'),
+            completedDetailOperator: document.getElementById('completed-detail-operator'),
+            completedDetailTimestamp: document.getElementById('completed-detail-timestamp'),
+            completedDetailNotes: document.getElementById('completed-detail-notes'),
+            completedDetailSummary: document.getElementById('completed-detail-summary'),
+            completedDetailTranscript: document.getElementById('completed-detail-transcript'),
             consoleLog: document.getElementById('console-log'),
             btnClearLog: document.getElementById('btn-clear-log')
         };
@@ -96,6 +108,12 @@ class OperatorWebConsole {
         });
         this.dom.queueSkillFilter.addEventListener('change', () => this.refreshQueue());
         this.dom.btnRefreshQueue.addEventListener('click', () => this.refreshQueue());
+        if (this.dom.btnRefreshCompleted) {
+            this.dom.btnRefreshCompleted.addEventListener('click', () => this.refreshCompletedTickets());
+        }
+        if (this.dom.btnCloseCompletedDetail) {
+            this.dom.btnCloseCompletedDetail.addEventListener('click', () => this.closeCompletedTicketDetail());
+        }
         this.dom.btnClaimNext.addEventListener('click', () => this.claimCall(null));
         this.dom.btnCompleteHandoff.addEventListener('click', () => this.completeActiveHandoff());
         this.dom.btnAudioConnect.addEventListener('click', () => this.toggleAudioBridge());
@@ -123,6 +141,7 @@ class OperatorWebConsole {
         }
         this.renderSkillInputs();
         await this.refreshQueue();
+        await this.refreshCompletedTickets();
     }
 
     renderSkillInputs() {
@@ -309,6 +328,9 @@ class OperatorWebConsole {
                             this.disconnectAudioBridge();
                             this.refreshPresence();
                             this.refreshQueue();
+                            if (msg.state.status === 'COMPLETED') {
+                                this.refreshCompletedTickets();
+                            }
                         }
                     }
                     break;
@@ -427,6 +449,7 @@ class OperatorWebConsole {
             await this.disconnectAudioBridge();
             await this.refreshPresence();
             await this.refreshQueue();
+            await this.refreshCompletedTickets();
         } catch (err) {
             this.log(`Complete handoff error: ${err.message}`, 'error');
         }
@@ -567,15 +590,141 @@ class OperatorWebConsole {
         this.renderTranscript([]);
     }
 
+    async refreshCompletedTickets() {
+        if (!this.dom.completedTableBody) return;
+        try {
+            const res = await fetch('/api/operators/tickets/recent?limit=20');
+            if (res.ok) {
+                const tickets = await res.json();
+                this.renderCompletedTickets(Array.isArray(tickets) ? tickets : []);
+            }
+        } catch (err) {
+            this.log(`Completed tickets refresh error: ${err.message}`, 'warn');
+        }
+    }
+
+    renderCompletedTickets(tickets) {
+        const tbody = this.dom.completedTableBody;
+        if (!tbody) return;
+        tbody.textContent = '';
+
+        if (this.dom.completedTicketsCount) {
+            this.dom.completedTicketsCount.textContent = `${tickets.length} completed`;
+        }
+
+        if (tickets.length === 0) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 7;
+            td.className = 'empty-cell';
+            td.textContent = 'No completed disruption tickets yet.';
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+            return;
+        }
+
+        tickets.forEach((ticket) => {
+            const tr = document.createElement('tr');
+            const completedText = ticket.completedAt
+                ? new Date(ticket.completedAt).toISOString().substring(11, 19)
+                : '-';
+            const values = [
+                completedText,
+                ticket.pnr || '-',
+                ticket.passengerName || '-',
+                ticket.originalFlightNumber || '-',
+                ticket.completedByOperatorId || '-',
+                ticket.resolutionNotes || 'No resolution notes'
+            ];
+            values.forEach((val, index) => {
+                const td = document.createElement('td');
+                if (index === 0 || index === 1 || index === 3 || index === 4) {
+                    td.className = 'mono';
+                } else if (index === 5) {
+                    td.className = 'notes-cell';
+                    td.title = val;
+                }
+                td.textContent = val;
+                tr.appendChild(td);
+            });
+
+            const actionTd = document.createElement('td');
+            const inspectBtn = document.createElement('button');
+            inspectBtn.type = 'button';
+            inspectBtn.className = 'btn btn-sm btn-secondary';
+            inspectBtn.textContent = 'Inspect';
+            inspectBtn.addEventListener('click', () => this.inspectCompletedTicket(ticket));
+            actionTd.appendChild(inspectBtn);
+            tr.appendChild(actionTd);
+
+            tbody.appendChild(tr);
+        });
+    }
+
+    async inspectCompletedTicket(ticket) {
+        if (!this.dom.completedDetailPanel || !ticket) return;
+        this.dom.completedDetailPanel.classList.remove('hidden');
+        this.dom.completedDetailPassenger.textContent = `${ticket.passengerName || '-'} (${ticket.pnr || '-'})`;
+        this.dom.completedDetailFlight.textContent = `${ticket.originalFlightNumber || '-'} · ${ticket.skillGroup || '-'}`;
+        this.dom.completedDetailOperator.textContent = ticket.completedByOperatorId || 'UNASSIGNED';
+        this.dom.completedDetailTimestamp.textContent = ticket.completedAt || '-';
+        this.dom.completedDetailNotes.textContent = ticket.resolutionNotes || 'No resolution notes recorded.';
+        this.dom.completedDetailSummary.textContent = ticket.summary || '-';
+
+        this.renderTranscriptToPanel(
+            this.dom.completedDetailTranscript,
+            [],
+            'Loading AI triage transcript...'
+        );
+
+        try {
+            const res = await fetch(`/api/operators/calls/${encodeURIComponent(ticket.callId)}/ticket`);
+            if (res.ok) {
+                const details = await res.json();
+                this.renderTranscriptToPanel(
+                    this.dom.completedDetailTranscript,
+                    details.transcript || [],
+                    'No AI triage transcript recorded for this ticket.'
+                );
+            } else {
+                this.renderTranscriptToPanel(
+                    this.dom.completedDetailTranscript,
+                    [],
+                    `Unable to load transcript (HTTP ${res.status}).`
+                );
+            }
+        } catch (err) {
+            this.renderTranscriptToPanel(
+                this.dom.completedDetailTranscript,
+                [],
+                `Transcript load error: ${err.message}`
+            );
+        }
+    }
+
+    closeCompletedTicketDetail() {
+        if (this.dom.completedDetailPanel) {
+            this.dom.completedDetailPanel.classList.add('hidden');
+        }
+    }
+
     renderTranscript(turns) {
-        const panel = this.dom.transcriptPanel;
-        panel.textContent = '';
         this.dom.transcriptTurnCount.textContent = `${turns.length} turns`;
+        this.renderTranscriptToPanel(
+            this.dom.transcriptPanel,
+            turns,
+            'Transcript turns will appear here when a call is assigned.'
+        );
+    }
+
+    renderTranscriptToPanel(panel, turns, emptyText) {
+        if (!panel) return;
+        panel.textContent = '';
 
         if (!turns || turns.length === 0) {
             const empty = document.createElement('div');
             empty.className = 'empty-state';
-            empty.textContent = 'Transcript turns will appear here when a call is assigned.';
+            empty.textContent = emptyText;
             panel.appendChild(empty);
             return;
         }

@@ -225,7 +225,9 @@ class CallControlEnvelopeSerializationTest {
             CallTelemetrySignal.callState(CALL_ID, 40L, NOW, "DISRUPTION_TRIAGE"),
             CallTelemetrySignal.botTranscript(CALL_ID, 41L, NOW, "Please confirm your PNR."),
             CallTelemetrySignal.userTranscript(CALL_ID, 42L, NOW, "Alpha 8 Foxtrot 9 Xray 2"),
-            CallTelemetrySignal.handoffConnected(CALL_ID, 43L, NOW, "op-42")
+            CallTelemetrySignal.handoffConnected(CALL_ID, 43L, NOW, "op-42"),
+            CallTelemetrySignal.handoffCompleted(
+                    CALL_ID, 44L, NOW, "op-42", "Rebooked on SW-210 + hotel voucher issued")
         };
 
         for (CallTelemetrySignal signal : signals) {

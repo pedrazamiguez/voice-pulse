@@ -66,7 +66,7 @@ public class HandoffCompletionService implements CompleteHandoffUseCase {
         HandoffLifecycleState.Completed completedState =
                 new HandoffLifecycleState.Completed(
                         callId, ticketId, operatorId, notes, completedAt);
-        dispatcher.notifyLifecycleState(completedState);
+        dispatcher.dispatchHandoffCompleted(completedState);
 
         operatorPresence.ifPresent(
                 presence ->

@@ -6,6 +6,7 @@ import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.domain.ports.outbound.AudioRerouteSignalPort;
 import com.voicepulse.routing.domain.ports.outbound.OperatorDispatchPort;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
@@ -82,6 +83,23 @@ public class OperatorRerouteDispatcher {
     /** Broadcasts a handoff lifecycle state transition to operator console listeners. */
     public void notifyLifecycleState(HandoffLifecycleState state) {
         operatorDispatchPort.notifyHandoffStateChanged(state);
+    }
+
+    /**
+     * Notifies operator console listeners of completion and emits a monotonic {@link
+     * CallTelemetrySignal#handoffCompleted} control event to {@code telephony.calls.control}.
+     */
+    public void dispatchHandoffCompleted(HandoffLifecycleState.Completed completedState) {
+        Objects.requireNonNull(completedState, "completedState cannot be null");
+        operatorDispatchPort.notifyHandoffStateChanged(completedState);
+        CallTelemetrySignal signal =
+                CallTelemetrySignal.handoffCompleted(
+                        completedState.callId(),
+                        rerouteSequence.getAndIncrement(),
+                        completedState.completedAt(),
+                        completedState.operatorId().value(),
+                        completedState.resolutionNotes());
+        audioRerouteSignalPort.sendHandoffCompletedSignal(signal);
     }
 
     /** Broadcasts updated priority queue depth metrics for a skill group. */

@@ -21,6 +21,7 @@ class VoicePulseSoftphone {
         this.callTimerId = null;
         this.isMuted = false;
         this.isConnected = false;
+        this.terminalState = null;
         this.nextPlaybackTime = 0;
         this.scheduledSources = [];
 
@@ -42,6 +43,9 @@ class VoicePulseSoftphone {
             btnMuteLabel: document.getElementById('btn-mute-label'),
             connectionBadge: document.getElementById('connection-badge'),
             callStateBadge: document.getElementById('call-state-badge'),
+            completionBanner: document.getElementById('completion-banner'),
+            completionBannerTitle: document.getElementById('completion-banner-title'),
+            completionBannerNotes: document.getElementById('completion-banner-notes'),
             vuBar: document.getElementById('vu-meter-bar'),
             vuValue: document.getElementById('vu-level-value'),
             metricDuration: document.getElementById('metric-duration'),
@@ -144,6 +148,8 @@ class VoicePulseSoftphone {
             return;
         }
 
+        this.terminalState = null;
+        this.hideCompletionBanner();
         this.setConnectionState('CONNECTING');
         this.log(`Initiating call session ${callId}...`, 'info');
 
@@ -331,6 +337,20 @@ class VoicePulseSoftphone {
                     this.log(handoffText, 'success');
                     break;
                 }
+                case 'HANDOFF_COMPLETED': {
+                    const completedState = msg.state || 'COMPLETED';
+                    const completedNotes = msg.text || 'Operator handoff completed.';
+                    this.terminalState = completedState;
+                    this.setCallTurnState(completedState);
+                    this.showCompletionBanner(msg.speaker, completedNotes);
+                    this.appendCaption('SYSTEM', completedNotes, msg.timestamp);
+                    this.log(`Handoff completed: ${completedNotes}`, 'success');
+                    this.stopScheduledPlayback();
+                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        this.ws.close(1000, 'Handoff completed');
+                    }
+                    break;
+                }
                 case 'PONG': {
                     if (typeof msg.ts === 'number' && Number.isFinite(msg.ts)) {
                         this.metrics.latencyMs = Math.max(0, Math.round(performance.now() - msg.ts));
@@ -352,12 +372,36 @@ class VoicePulseSoftphone {
         if (!this.dom.callStateBadge) return;
         const normalized = String(state || 'IDLE').trim().toUpperCase();
         this.dom.callStateBadge.className = 'badge badge-call-state';
-        if (normalized === 'HANDOFF_CONNECTED' || normalized === 'TRANSFERRED') {
+        if (
+            normalized === 'HANDOFF_CONNECTED'
+            || normalized === 'TRANSFERRED'
+            || normalized === 'COMPLETED'
+        ) {
             this.dom.callStateBadge.classList.add('badge-state-handoff');
         } else if (normalized !== 'IDLE' && normalized !== 'TERMINATED') {
             this.dom.callStateBadge.classList.add('badge-state-active');
         }
         this.dom.callStateBadge.textContent = normalized;
+    }
+
+    showCompletionBanner(operatorId, notes) {
+        if (!this.dom.completionBanner) return;
+        if (this.dom.completionBannerTitle) {
+            this.dom.completionBannerTitle.textContent = operatorId
+                ? `Handoff Completed by ${operatorId}`
+                : 'Operator Handoff Completed';
+        }
+        if (this.dom.completionBannerNotes) {
+            this.dom.completionBannerNotes.textContent =
+                notes || 'Your disruption case has been resolved by our support team.';
+        }
+        this.dom.completionBanner.classList.remove('hidden');
+    }
+
+    hideCompletionBanner() {
+        if (this.dom.completionBanner) {
+            this.dom.completionBanner.classList.add('hidden');
+        }
     }
 
     appendCaption(speaker, text, timestamp) {
@@ -539,6 +583,7 @@ class VoicePulseSoftphone {
     }
 
     async disconnectCall(reason = 'Disconnected') {
+        this.terminalState = null;
         this.log(reason, 'info');
         if (this.ws) {
             this.ws.close(1000, 'User hung up');
@@ -550,7 +595,7 @@ class VoicePulseSoftphone {
     cleanup() {
         this.isConnected = false;
         this.setConnectionState('DISCONNECTED');
-        this.setCallTurnState('IDLE');
+        this.setCallTurnState(this.terminalState || 'IDLE');
 
         if (this.callTimerId) {
             clearInterval(this.callTimerId);

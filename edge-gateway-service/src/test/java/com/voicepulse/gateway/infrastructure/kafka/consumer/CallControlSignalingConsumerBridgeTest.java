@@ -9,6 +9,7 @@ import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
 import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallStarted;
@@ -40,6 +41,8 @@ class CallControlSignalingConsumerBridgeTest {
     @Mock private ApplyBackpressureUseCase applyBackpressureUseCase;
 
     @Mock private DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
+
+    @Mock private ManageCallSessionUseCase manageCallSessionUseCase;
 
     @InjectMocks private CallControlSignalingConsumer consumer;
 
@@ -100,6 +103,7 @@ class CallControlSignalingConsumerBridgeTest {
         verifyNoInteractions(
                 interruptPlaybackUseCase,
                 bridgeOperatorAudioUseCase,
-                deliverCallerTelemetryUseCase);
+                deliverCallerTelemetryUseCase,
+                manageCallSessionUseCase);
     }
 }

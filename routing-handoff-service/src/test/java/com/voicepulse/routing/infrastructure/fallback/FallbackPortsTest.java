@@ -11,6 +11,7 @@ import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.OperatorPresence;
 import com.voicepulse.routing.domain.model.QueuedTicketItem;
 import com.voicepulse.routing.domain.model.SkillGroup;
+import com.voicepulse.shared.event.CallTelemetrySignal;
 import com.voicepulse.shared.event.OperatorRerouteSignal;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
@@ -90,6 +91,7 @@ class FallbackPortsTest {
         assertThat(useCase.queueDepthsBySkillGroup()).isEmpty();
         assertThat(useCase.queueDepth(SkillGroup.DISRUPTION_DESK_GOLD)).isZero();
         assertThat(useCase.findTicketByCallId(callId)).isEmpty();
+        assertThat(useCase.listRecentCompletedTickets(20)).isEmpty();
     }
 
     @Test
@@ -178,6 +180,7 @@ class FallbackPortsTest {
                         })
                 .doesNotThrowAnyException();
         assertThat(port.findTicketByCallId(event.callId())).isEmpty();
+        assertThat(port.findRecentCompletedTickets(20)).isEmpty();
     }
 
     @Test
@@ -219,7 +222,14 @@ class FallbackPortsTest {
         OperatorRerouteSignal signal =
                 new OperatorRerouteSignal(
                         callId, 1L, NOW, "op-1", "/ws/operators/op-1/calls/" + callId + "/audio");
+        CallTelemetrySignal completedSignal =
+                CallTelemetrySignal.handoffCompleted(callId, 2L, NOW, "op-1", "Resolved");
 
-        assertThatCode(() -> port.sendRerouteSignal(signal)).doesNotThrowAnyException();
+        assertThatCode(
+                        () -> {
+                            port.sendRerouteSignal(signal);
+                            port.sendHandoffCompletedSignal(completedSignal);
+                        })
+                .doesNotThrowAnyException();
     }
 }

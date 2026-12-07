@@ -1,5 +1,6 @@
 package com.voicepulse.routing.domain.service;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.QueuedTicketItem;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.domain.ports.inbound.InspectRoutingQueueUseCase;
@@ -76,5 +77,13 @@ public class RoutingQueueQueryService implements InspectRoutingQueueUseCase {
     public Optional<TicketFormFilledEvent> findTicketByCallId(CallId callId) {
         Objects.requireNonNull(callId, "callId cannot be null");
         return ticketPersistencePort.findTicketByCallId(callId);
+    }
+
+    @Override
+    public List<CompletedTicketSummary> listRecentCompletedTickets(int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be positive: " + limit);
+        }
+        return List.copyOf(ticketPersistencePort.findRecentCompletedTickets(limit));
     }
 }

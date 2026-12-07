@@ -3,6 +3,7 @@ package com.voicepulse.routing.infrastructure.ws.mapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.instancio.Select.field;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffAssignment;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorAvailabilityStatus;
@@ -11,6 +12,7 @@ import com.voicepulse.routing.domain.model.OperatorPresence;
 import com.voicepulse.routing.domain.model.QueuedTicketItem;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.infrastructure.ws.config.OperatorConsoleProperties;
+import com.voicepulse.routing.infrastructure.ws.dto.CompletedTicketDto;
 import com.voicepulse.routing.infrastructure.ws.dto.HandoffStateDto;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorAssignmentPayloadDto;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorPresenceDto;
@@ -200,5 +202,38 @@ class OperatorConsoleMapperTest {
                         consoleProperties);
         assertThat(abandoned.status()).isEqualTo("ABANDONED");
         assertThat(abandoned.reason()).isEqualTo("CALLER_HANGUP");
+    }
+
+    @Test
+    @DisplayName("Maps CompletedTicketSummary to CompletedTicketDto")
+    void mapsCompletedTicketSummaryToDto() {
+        Instant completedAt = NOW.plusSeconds(240);
+        CompletedTicketSummary summary =
+                Instancio.of(CompletedTicketSummary.class)
+                        .set(field(CompletedTicketSummary::pnr), new Pnr("K9M2P4"))
+                        .set(
+                                field(CompletedTicketSummary::originalFlightNumber),
+                                new FlightNumber("SW-212"))
+                        .set(
+                                field(CompletedTicketSummary::completedByOperatorId),
+                                OperatorId.fromString("op-gold-1"))
+                        .set(field(CompletedTicketSummary::resolutionNotes), "Rebooked on SW-300")
+                        .set(field(CompletedTicketSummary::createdAt), NOW)
+                        .set(field(CompletedTicketSummary::completedAt), completedAt)
+                        .create();
+
+        CompletedTicketDto dto = mapper.toCompletedTicketDto(summary);
+
+        assertThat(dto.ticketId()).isEqualTo(summary.ticketId().toString());
+        assertThat(dto.callId()).isEqualTo(summary.callId().toString());
+        assertThat(dto.pnr()).isEqualTo("K9M2P4");
+        assertThat(dto.passengerName()).isEqualTo(summary.passengerName());
+        assertThat(dto.originalFlightNumber()).isEqualTo("SW-212");
+        assertThat(dto.disruptionReason()).isEqualTo(summary.disruptionReason().name());
+        assertThat(dto.rebookingPreference()).isEqualTo(summary.rebookingPreference().name());
+        assertThat(dto.completedByOperatorId()).isEqualTo("op-gold-1");
+        assertThat(dto.resolutionNotes()).isEqualTo("Rebooked on SW-300");
+        assertThat(dto.createdAt()).isEqualTo(NOW);
+        assertThat(dto.completedAt()).isEqualTo(completedAt);
     }
 }

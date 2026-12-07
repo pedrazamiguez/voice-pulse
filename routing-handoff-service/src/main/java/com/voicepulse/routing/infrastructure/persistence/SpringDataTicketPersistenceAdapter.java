@@ -1,6 +1,9 @@
 package com.voicepulse.routing.infrastructure.persistence;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
+import com.voicepulse.routing.domain.model.HandoffAuditEventType;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
+import com.voicepulse.routing.domain.model.HandoffTicketStatus;
 import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.domain.ports.outbound.TicketPersistencePort;
@@ -15,14 +18,19 @@ import com.voicepulse.routing.infrastructure.persistence.repository.OperatorHand
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -198,6 +206,66 @@ public class SpringDataTicketPersistenceAdapter implements TicketPersistencePort
                     return Optional.of(
                             mapper.toTicketFormFilledEvent(ticketOpt.get(), targetSkillGroup));
                 });
+    }
+
+    @Override
+    public List<CompletedTicketSummary> findRecentCompletedTickets(int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be positive: " + limit);
+        }
+
+        return executeOnVirtualThread(
+                () -> {
+                    List<DisruptionTicketEntity> completedTickets =
+                            disruptionTicketRepository.findRecentByStatusOrderByUpdatedAtDesc(
+                                    HandoffTicketStatus.COMPLETED.name(), limit);
+                    if (completedTickets.isEmpty()) {
+                        return List.of();
+                    }
+
+                    Set<UUID> callIds =
+                            completedTickets.stream()
+                                    .map(DisruptionTicketEntity::callId)
+                                    .collect(Collectors.toUnmodifiableSet());
+
+                    Map<UUID, OperatorHandoffLogEntity> completionLogsByCallId =
+                            indexCompletionLogsByCallId(callIds);
+                    Map<UUID, CallSessionEntity> sessionsByCallId = indexSessionsByCallId(callIds);
+
+                    return completedTickets.stream()
+                            .map(
+                                    ticket ->
+                                            mapper.toCompletedTicketSummary(
+                                                    ticket,
+                                                    completionLogsByCallId.get(ticket.callId()),
+                                                    sessionsByCallId.get(ticket.callId())))
+                            .sorted(
+                                    Comparator.comparing(CompletedTicketSummary::completedAt)
+                                            .reversed()
+                                            .thenComparing(
+                                                    CompletedTicketSummary::createdAt,
+                                                    Comparator.reverseOrder()))
+                            .toList();
+                });
+    }
+
+    private Map<UUID, OperatorHandoffLogEntity> indexCompletionLogsByCallId(Set<UUID> callIds) {
+        List<OperatorHandoffLogEntity> logs =
+                operatorHandoffLogRepository.findLatestByCallIdInAndEventType(
+                        callIds, HandoffAuditEventType.HANDOFF_COMPLETED.name());
+        Map<UUID, OperatorHandoffLogEntity> indexed = new LinkedHashMap<>();
+        for (OperatorHandoffLogEntity logEntry : logs) {
+            indexed.putIfAbsent(logEntry.callId(), logEntry);
+        }
+        return indexed;
+    }
+
+    private Map<UUID, CallSessionEntity> indexSessionsByCallId(Set<UUID> callIds) {
+        Map<UUID, CallSessionEntity> indexed = new LinkedHashMap<>();
+        for (CallSessionEntity session : callSessionRepository.findAllById(callIds)) {
+            indexed.putIfAbsent(session.callId(), session);
+        }
+        return indexed;
     }
 
     private void upsertCallSession(CallSessionEntity incoming) {

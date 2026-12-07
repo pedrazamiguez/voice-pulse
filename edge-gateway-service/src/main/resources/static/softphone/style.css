@@ -468,3 +468,26 @@ input[type="text"]:focus {
     color: var(--vp-text-muted);
     padding: 1rem 0;
 }
+
+.completion-banner {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.12);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.completion-banner.hidden {
+    display: none;
+}
+
+.completion-banner-header {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.completion-banner-notes {
+    color: var(--vp-text);
+    font-size: 0.92rem;
+}

@@ -23,6 +23,8 @@ public record CallTelemetrySignal(
     private static final String BOT_SPEAKER = "BOT";
     private static final String CALLER_SPEAKER = "CALLER";
     private static final String HANDOFF_CONNECTED_STATE = "HANDOFF_CONNECTED";
+    private static final String HANDOFF_COMPLETED_STATE = "COMPLETED";
+    private static final String DEFAULT_HANDOFF_COMPLETED_TEXT = "Operator handoff completed";
 
     public CallTelemetrySignal {
         Objects.requireNonNull(callId, "callId cannot be null");
@@ -41,7 +43,7 @@ public record CallTelemetrySignal(
         switch (telemetryType) {
             case CALL_STATE -> requireNonBlank(state, "state");
             case BOT_TRANSCRIPT, USER_TRANSCRIPT -> requireNonBlank(text, "text");
-            case HANDOFF_CONNECTED -> requireNonBlank(speaker, "speaker");
+            case HANDOFF_CONNECTED, HANDOFF_COMPLETED -> requireNonBlank(speaker, "speaker");
         }
     }
 
@@ -90,6 +92,26 @@ public record CallTelemetrySignal(
                 HANDOFF_CONNECTED_STATE,
                 normalizedOperator,
                 "Connected to operator " + normalizedOperator);
+    }
+
+    /** Creates an operator handoff completion telemetry signal. */
+    public static CallTelemetrySignal handoffCompleted(
+            CallId callId,
+            long sequenceNumber,
+            Instant timestamp,
+            String operatorId,
+            String resolutionNotes) {
+        String normalizedOperator = requireNonBlank(normalizeOptional(operatorId), "operatorId");
+        String normalizedNotes = normalizeOptional(resolutionNotes);
+        String text = normalizedNotes != null ? normalizedNotes : DEFAULT_HANDOFF_COMPLETED_TEXT;
+        return new CallTelemetrySignal(
+                callId,
+                sequenceNumber,
+                timestamp,
+                CallTelemetryType.HANDOFF_COMPLETED,
+                HANDOFF_COMPLETED_STATE,
+                normalizedOperator,
+                text);
     }
 
     private static String normalizeOptional(String value) {

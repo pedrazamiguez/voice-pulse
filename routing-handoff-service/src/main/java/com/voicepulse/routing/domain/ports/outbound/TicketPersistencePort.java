@@ -1,11 +1,13 @@
 package com.voicepulse.routing.domain.ports.outbound;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,4 +64,12 @@ public interface TicketPersistencePort {
      * @return persisted ticket event if found
      */
     Optional<TicketFormFilledEvent> findTicketByCallId(CallId callId);
+
+    /**
+     * Queries recently completed disruption tickets ordered most-recently-completed first.
+     *
+     * @param limit maximum number of completed tickets to return
+     * @return immutable ordered list of completed ticket summaries
+     */
+    List<CompletedTicketSummary> findRecentCompletedTickets(int limit);
 }

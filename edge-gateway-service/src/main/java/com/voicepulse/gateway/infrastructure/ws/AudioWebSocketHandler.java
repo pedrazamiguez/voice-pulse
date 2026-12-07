@@ -105,6 +105,7 @@ public class AudioWebSocketHandler implements WebSocketHandler {
 
         Mono<Void> outbound =
                 session.send(outboundFlux)
+                        .then(Mono.defer(() -> closeIfGracefullyCompleted(session, sessionId)))
                         .doOnError(
                                 err ->
                                         log.error(
@@ -202,6 +203,17 @@ public class AudioWebSocketHandler implements WebSocketHandler {
         } finally {
             NettyBufferReleaser.release(dataBuffer);
         }
+    }
+
+    private Mono<Void> closeIfGracefullyCompleted(
+            WebSocketSession session, CallSessionId sessionId) {
+        if (sessionRegistry.isGracefullyClosing(sessionId)) {
+            log.info(
+                    "Closing caller WebSocket after operator handoff completion: callId={}",
+                    sessionId);
+            return session.close(CloseStatus.NORMAL.withReason("Handoff completed"));
+        }
+        return Mono.empty();
     }
 
     private void handleSessionTermination(CallSessionId sessionId, SignalType signalType) {

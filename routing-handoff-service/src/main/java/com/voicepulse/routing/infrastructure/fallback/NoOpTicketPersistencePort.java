@@ -1,5 +1,6 @@
 package com.voicepulse.routing.infrastructure.fallback;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.HandoffLifecycleState;
 import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.SkillGroup;
@@ -7,6 +8,7 @@ import com.voicepulse.routing.domain.ports.outbound.TicketPersistencePort;
 import com.voicepulse.shared.event.TicketFormFilledEvent;
 import com.voicepulse.shared.model.CallId;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,5 +60,11 @@ public class NoOpTicketPersistencePort implements TicketPersistencePort {
     public Optional<TicketFormFilledEvent> findTicketByCallId(CallId callId) {
         log.debug("No-op findTicketByCallId: callId={}", callId);
         return Optional.empty();
+    }
+
+    @Override
+    public List<CompletedTicketSummary> findRecentCompletedTickets(int limit) {
+        log.debug("No-op findRecentCompletedTickets: limit={}", limit);
+        return List.of();
     }
 }

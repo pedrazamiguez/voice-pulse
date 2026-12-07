@@ -1,5 +1,6 @@
 package com.voicepulse.routing.infrastructure.fallback;
 
+import com.voicepulse.routing.domain.model.CompletedTicketSummary;
 import com.voicepulse.routing.domain.model.QueuedTicketItem;
 import com.voicepulse.routing.domain.model.SkillGroup;
 import com.voicepulse.routing.domain.ports.inbound.InspectRoutingQueueUseCase;
@@ -46,5 +47,11 @@ public class NoOpInspectRoutingQueueUseCase implements InspectRoutingQueueUseCas
     public Optional<TicketFormFilledEvent> findTicketByCallId(CallId callId) {
         log.debug("No-op findTicketByCallId: callId={}", callId);
         return Optional.empty();
+    }
+
+    @Override
+    public List<CompletedTicketSummary> listRecentCompletedTickets(int limit) {
+        log.debug("No-op listRecentCompletedTickets: limit={}", limit);
+        return List.of();
     }
 }
