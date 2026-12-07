@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-06
 ### Added
 - feat(voice-pipeline): wire CallStarted/CallTerminated signaling and outbound TTS audio envelope ([#171](https://github.com/pedrazamiguez/voice-pulse/issues/171))
 - feat(conversation): implement VAD speech frame buffering and Virtual-Thread STT adapter ([#172](https://github.com/pedrazamiguez/voice-pulse/issues/172))
