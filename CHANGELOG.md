@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - fix(routing): deterministically release non-text WebSocket buffers in operator console handler ([#206](https://github.com/pedrazamiguez/voice-pulse/issues/206))
 
+### Tooling & Infrastructure
+- ci(release): enforce minor/non-downgrading develop snapshot bumps and hotfix patch versioning ([#214](https://github.com/pedrazamiguez/voice-pulse/issues/214))
+
 ## [0.10.0] - 2026-12-06
 ### Added
 - feat(voice-pipeline): wire CallStarted/CallTerminated signaling and outbound TTS audio envelope ([#171](https://github.com/pedrazamiguez/voice-pulse/issues/171))
