@@ -145,4 +145,46 @@ test('GitHub Actions Workflow Contracts — Issue #116 release & sync PR CI gate
       'sync-main-to-develop.yml must not include [skip ci] in the sync commit message'
     );
   });
+
+  await t.test('sync-main-to-develop.yml fetches origin/develop and uses computeDevelopSyncSnapshotVersion', () => {
+    const content = fs.readFileSync(SYNC_WORKFLOW_PATH, 'utf8');
+
+    assert.match(
+      content,
+      /git fetch origin \+refs\/heads\/develop:refs\/remotes\/origin\/develop/,
+      'sync-main-to-develop.yml must fetch origin/develop to compare snapshot versions'
+    );
+    assert.match(
+      content,
+      /extractPomVersion/,
+      'sync-main-to-develop.yml must use extractPomVersion to read develop pom.xml version'
+    );
+    assert.match(
+      content,
+      /computeDevelopSyncSnapshotVersion/,
+      'sync-main-to-develop.yml must use computeDevelopSyncSnapshotVersion for monotonic develop syncs'
+    );
+    assert.equal(
+      /isHotfix\s*=/.test(content),
+      false,
+      'sync-main-to-develop.yml must not apply isHotfix patch bumps to develop'
+    );
+  });
+
+  await t.test('create-branch-from-issue.yml handles is_hotfix tag-aware patch bumping with Node 24 actions and token auth', () => {
+    const content = fs.readFileSync(CREATE_BRANCH_WORKFLOW_PATH, 'utf8');
+
+    assert.match(content, /is_hotfix:\s*\$\{\{\s*steps\.branch-meta\.outputs\.is_hotfix\s*\}\}/);
+    assert.match(content, /refs\/tags\/v\$\{CURRENT_VERSION\}/);
+    assert.match(content, /computeNextVersion\(process\.env\.CURRENT_VERSION,\s*\{\s*isHotfix:\s*true\s*\}\)/);
+    assert.match(content, /actions\/checkout@v7/);
+    assert.match(content, /actions\/setup-java@v6/);
+    assert.match(content, /actions\/setup-node@v7/);
+    assert.match(content, /actions\/github-script@v9/);
+    assert.equal(
+      /\[skip ci\]|\[ci skip\]/i.test(content),
+      false,
+      'create-branch-from-issue.yml must not include [skip ci] in automated commits'
+    );
+  });
 });

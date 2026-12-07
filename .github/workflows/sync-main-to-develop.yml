@@ -54,23 +54,35 @@ jobs:
           script: |
             const fs = require('fs');
             const { execSync } = require('child_process');
-            const { computeNextVersion, initializeUnreleasedChangelog, buildSyncPrMetadata } = require('./.github/scripts/release-utils.js');
+            const {
+              computeDevelopSyncSnapshotVersion,
+              extractPomVersion,
+              initializeUnreleasedChangelog,
+              buildSyncPrMetadata
+            } = require('./.github/scripts/release-utils.js');
 
             const currentVersion = execSync('./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout', { encoding: 'utf8' }).trim();
             core.info(`Current release version on main: ${currentVersion}`);
 
+            execSync('git fetch origin +refs/heads/develop:refs/remotes/origin/develop', { stdio: 'inherit' });
+            let developVersion = '';
+            try {
+              const developPom = execSync('git show origin/develop:pom.xml', { encoding: 'utf8' });
+              developVersion = extractPomVersion(developPom);
+              core.info(`Current snapshot version on develop: ${developVersion}`);
+            } catch (e) {
+              core.warning(`Could not read origin/develop:pom.xml: ${e.message}`);
+            }
+
             const headSha = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
             const shortSha = headSha.substring(0, 7);
 
-            let isMajor = false;
-            let isHotfix = false;
-
+            let versionCalc;
             if (context.eventName === 'workflow_dispatch') {
               const bumpType = context.payload.inputs?.bump_type || 'minor';
-              isMajor = bumpType === 'major';
-              isHotfix = bumpType === 'patch';
+              versionCalc = computeDevelopSyncSnapshotVersion(currentVersion, developVersion, { bumpType });
             } else {
-              // Inspect commit message or merged PR labels
+              let isMajor = false;
               const commitMsg = execSync('git log -1 --pretty=%B', { encoding: 'utf8' });
               const prMatch = commitMsg.match(/merge pull request #(\d+)/i) || commitMsg.match(/\(#(\d+)\)/);
               if (prMatch) {
@@ -83,14 +95,14 @@ jobs:
                   });
                   const labels = (prData.data.labels || []).map(l => l.name.toLowerCase());
                   isMajor = labels.includes('major');
-                  isHotfix = labels.includes('hotfix');
                 } catch (e) {
                   core.warning(`Could not fetch PR #${prNum} labels: ${e.message}`);
                 }
               }
+              versionCalc = computeDevelopSyncSnapshotVersion(currentVersion, developVersion, { isMajor });
             }
 
-            const { releaseVersion, snapshotVersion } = computeNextVersion(currentVersion, { isMajor, isHotfix });
+            const { releaseVersion, snapshotVersion } = versionCalc;
             core.info(`Computed next iteration: ${snapshotVersion} (release: ${releaseVersion})`);
 
             const syncMeta = buildSyncPrMetadata({ currentVersion, snapshotVersion, shortSha });

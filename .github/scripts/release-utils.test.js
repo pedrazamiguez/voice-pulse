@@ -4,6 +4,10 @@ const {
   calculateBranchMetadata,
   validateBranchTarget,
   computeNextVersion,
+  parseSemver,
+  compareSemver,
+  extractPomVersion,
+  computeDevelopSyncSnapshotVersion,
   stampChangelogRelease,
   initializeUnreleasedChangelog,
   extractReleaseNotes,
@@ -447,5 +451,133 @@ test('resolveAutomationToken & buildSyncPrMetadata — release & sync PR automat
     );
     assert.equal(syncMeta.commitMessage.includes('[skip ci]'), false);
     assert.deepEqual(syncMeta.labels, ['sync']);
+  });
+});
+
+test('parseSemver & compareSemver — strict semver parsing and ordering', async (t) => {
+  await t.test('parses release and -SNAPSHOT versions into numeric components', () => {
+    assert.deepEqual(parseSemver('0.10.1'), { major: 0, minor: 10, patch: 1, clean: '0.10.1' });
+    assert.deepEqual(parseSemver('1.2.3-SNAPSHOT'), { major: 1, minor: 2, patch: 3, clean: '1.2.3' });
+  });
+
+  await t.test('throws on malformed or non-numeric semver strings', () => {
+    assert.throws(() => parseSemver(''), /Invalid semver version/);
+    assert.throws(() => parseSemver('1.2'), /Invalid semver version/);
+    assert.throws(() => parseSemver('1.2.x'), /Invalid semver version/);
+    assert.throws(() => parseSemver('v1.2.3'), /Invalid semver version/);
+  });
+
+  await t.test('compares semver versions ignoring -SNAPSHOT suffix', () => {
+    assert.equal(compareSemver('0.10.1', '0.11.0-SNAPSHOT'), -1);
+    assert.equal(compareSemver('0.11.0-SNAPSHOT', '0.11.0'), 0);
+    assert.equal(compareSemver('0.12.0-SNAPSHOT', '0.11.0-SNAPSHOT'), 1);
+    assert.equal(compareSemver('1.0.0', '0.99.99'), 1);
+  });
+});
+
+test('extractPomVersion — root project version extraction from pom.xml', async (t) => {
+  await t.test('extracts root project version while ignoring parent, dependencies, and build versions', () => {
+    const pom = `<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <!-- <version>9.9.9</version> -->
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.3.5</version>
+  </parent>
+  <groupId>com.voicepulse</groupId>
+  <artifactId>voice-pulse</artifactId>
+  <version>0.11.0-SNAPSHOT</version>
+  <properties>
+    <java.version>21</java.version>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.example</groupId>
+      <artifactId>lib</artifactId>
+      <version>1.2.3</version>
+    </dependency>
+  </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <version>4.5.6</version>
+      </plugin>
+    </plugins>
+  </build>
+</project>`;
+
+    assert.equal(extractPomVersion(pom), '0.11.0-SNAPSHOT');
+  });
+
+  await t.test('throws when root <version> is missing', () => {
+    assert.throws(() => extractPomVersion('<project><parent><version>3.3.5</version></parent></project>'), /Unable to extract root <version>/);
+  });
+});
+
+test('computeDevelopSyncSnapshotVersion — monotonic non-downgrading develop sync versioning', async (t) => {
+  await t.test('post-release minor sync bumps main to next minor snapshot', () => {
+    const res = computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT');
+    assert.deepEqual(res, {
+      releaseVersion: '0.11.0',
+      snapshotVersion: '0.11.0-SNAPSHOT'
+    });
+  });
+
+  await t.test('post-hotfix sync preserves develop when develop is already at next minor snapshot', () => {
+    const res = computeDevelopSyncSnapshotVersion('0.10.1', '0.11.0-SNAPSHOT');
+    assert.deepEqual(res, {
+      releaseVersion: '0.11.0',
+      snapshotVersion: '0.11.0-SNAPSHOT'
+    });
+  });
+
+  await t.test('post-hotfix sync never downgrades when develop is ahead of main next minor', () => {
+    const res = computeDevelopSyncSnapshotVersion('0.10.1', '0.12.0-SNAPSHOT');
+    assert.deepEqual(res, {
+      releaseVersion: '0.12.0',
+      snapshotVersion: '0.12.0-SNAPSHOT'
+    });
+  });
+
+  await t.test('post-hotfix sync advances develop when develop is behind main next minor', () => {
+    const res = computeDevelopSyncSnapshotVersion('0.10.1', '0.10.0-SNAPSHOT');
+    assert.deepEqual(res, {
+      releaseVersion: '0.11.0',
+      snapshotVersion: '0.11.0-SNAPSHOT'
+    });
+  });
+
+  await t.test('major sync bumps main to next major unless develop is already higher', () => {
+    const res = computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT', { isMajor: true });
+    assert.deepEqual(res, {
+      releaseVersion: '1.0.0',
+      snapshotVersion: '1.0.0-SNAPSHOT'
+    });
+
+    const aheadRes = computeDevelopSyncSnapshotVersion('0.10.0', '1.1.0-SNAPSHOT', { isMajor: true });
+    assert.deepEqual(aheadRes, {
+      releaseVersion: '1.1.0',
+      snapshotVersion: '1.1.0-SNAPSHOT'
+    });
+  });
+
+  await t.test('supports explicit workflow_dispatch bumpType overrides and rejects invalid bumpType', () => {
+    assert.deepEqual(
+      computeDevelopSyncSnapshotVersion('0.10.0', '', { bumpType: 'minor' }),
+      { releaseVersion: '0.11.0', snapshotVersion: '0.11.0-SNAPSHOT' }
+    );
+    assert.deepEqual(
+      computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT', { bumpType: 'patch' }),
+      { releaseVersion: '0.10.1', snapshotVersion: '0.10.1-SNAPSHOT' }
+    );
+    assert.deepEqual(
+      computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT', { bumpType: 'major' }),
+      { releaseVersion: '1.0.0', snapshotVersion: '1.0.0-SNAPSHOT' }
+    );
+    assert.throws(
+      () => computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT', { bumpType: 'invalid' }),
+      /Invalid bumpType/
+    );
   });
 });

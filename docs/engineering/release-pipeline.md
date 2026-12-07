@@ -71,10 +71,10 @@ Legacy prefixes (`feat/`, `fix/`) and direct pushes to `develop` or `main` are r
 
 ## 4. Automated Workflows Reference
 
-1. **`create-branch-from-issue.yml`**: Provisions branches on demand when issues receive triggering labels. For `release`, it strips `-SNAPSHOT`, stamps `CHANGELOG.md`, commits, and opens the PR targeting `main`.
+1. **`create-branch-from-issue.yml`**: Provisions branches on demand when issues receive triggering labels. For `release`, it strips `-SNAPSHOT`, stamps `CHANGELOG.md`, commits, and opens the PR targeting `main`. For `hotfix` (branched from `main`), if tag `v<currentVersion>` already exists, it automatically bumps `pom.xml` to the next patch release version (`X.Y.(Z+1)`) so `Publish Release` tags and publishes the patch cleanly upon merge.
 2. **`enforce-branch-naming.yml`**: Validates head branch name format and destination branch targets on all pull requests. Auto-applies standard labels.
 3. **`create-release.yml`**: Executes `./mvnw clean verify -Dio.netty.leakDetection.level=PARANOID` on `main`, generates categorized release notes from `CHANGELOG.md`, tags `vX.Y.Z`, and creates a GitHub Release.
-4. **`sync-main-to-develop.yml`**: Triggers upon release publication, bumps the Maven multi-module versions to the next `-SNAPSHOT` iteration, initializes a fresh `[Unreleased]` changelog section, and opens `sync/main-to-develop-<sha>` targeting `develop`.
+4. **`sync-main-to-develop.yml`**: Triggers upon release publication (`workflow_run`), fetches `origin/develop`'s `pom.xml`, and computes a monotonic non-downgrading next-minor snapshot version (`max(X.(Y+1).0-SNAPSHOT, currentDevelopSnapshot)`, or `(X+1).0.0-SNAPSHOT` if labeled `major`). Even when syncing a `hotfix` (`X.Y.(Z+1)`), `develop` never receives a patch bump or downgrade below its existing `-SNAPSHOT` version. Manual `workflow_dispatch` runs continue to honor explicit `bump_type` (`minor` / `patch` / `major`) overrides (still guarded against downgrading below `develop`). It then initializes a fresh `[Unreleased]` changelog section and opens `sync/main-to-develop-<sha>` targeting `develop`.
 5. **`cancel-stale-pr-runs.yml`**: Immediately cancels queued or in-flight validation workflows when a pull request is merged or closed, conserving GitHub Actions runner resources.
 
 ---
