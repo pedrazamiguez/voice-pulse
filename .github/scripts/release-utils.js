@@ -169,6 +169,62 @@ function validateBranchTarget(headRef, baseRef) {
 }
 
 /**
+ * Parses a strict X.Y.Z or X.Y.Z-SNAPSHOT semver string.
+ *
+ * @param {string} version
+ * @returns {{ major: number, minor: number, patch: number, clean: string }}
+ */
+function parseSemver(version) {
+  if (typeof version !== 'string') {
+    throw new Error(`Invalid semver version: '${version}'. Expected X.Y.Z format.`);
+  }
+  const clean = version.replace(/-SNAPSHOT$/i, '').trim();
+  if (!/^\d+\.\d+\.\d+$/.test(clean)) {
+    throw new Error(`Invalid semver version: '${version}'. Expected X.Y.Z format.`);
+  }
+  const [major, minor, patch] = clean.split('.').map(n => Number.parseInt(n, 10));
+  return { major, minor, patch, clean };
+}
+
+/**
+ * Compares two semver strings (ignoring -SNAPSHOT suffix).
+ *
+ * @param {string} versionA
+ * @param {string} versionB
+ * @returns {-1 | 0 | 1}
+ */
+function compareSemver(versionA, versionB) {
+  const a = parseSemver(versionA);
+  const b = parseSemver(versionB);
+
+  if (a.major !== b.major) return a.major > b.major ? 1 : -1;
+  if (a.minor !== b.minor) return a.minor > b.minor ? 1 : -1;
+  if (a.patch !== b.patch) return a.patch > b.patch ? 1 : -1;
+  return 0;
+}
+
+/**
+ * Extracts root project <version> from a Maven pom.xml string.
+ * @param {string} pomXmlContent
+ * @returns {string}
+ */
+function extractPomVersion(pomXmlContent) {
+  if (typeof pomXmlContent !== 'string' || !pomXmlContent.trim()) {
+    throw new Error('Unable to extract root <version> from empty pom.xml content.');
+  }
+  const ignored = ['parent', 'dependencyManagement', 'dependencies', 'build', 'profiles', 'reporting', 'properties', 'modules'];
+  let stripped = pomXmlContent.replace(/<!--[\s\S]*?-->/g, '');
+  for (const tag of ignored) {
+    stripped = stripped.replace(new RegExp(`<${tag}>[\\s\\S]*?<\\/${tag}>`, 'g'), '');
+  }
+  const match = stripped.match(/<version>\s*([^<\s]+)\s*<\/version>/);
+  if (!match) {
+    throw new Error('Unable to extract root <version> from pom.xml.');
+  }
+  return match[1].trim();
+}
+
+/**
  * Calculates the next semantic version and -SNAPSHOT iteration string.
  *
  * @param {string} currentVersion e.g. "0.1.0" or "0.1.0-SNAPSHOT"
@@ -179,14 +235,7 @@ function validateBranchTarget(headRef, baseRef) {
  * @returns {{releaseVersion: string, snapshotVersion: string}}
  */
 function computeNextVersion(currentVersion, { isMajor = false, isHotfix = false, isPatch = false } = {}) {
-  const clean = currentVersion.replace(/-SNAPSHOT$/i, '').trim();
-  const parts = clean.split('.').map(n => parseInt(n, 10));
-
-  if (parts.length !== 3 || parts.some(n => isNaN(n))) {
-    throw new Error(`Invalid semver version: '${currentVersion}'. Expected X.Y.Z format.`);
-  }
-
-  let [major, minor, patch] = parts;
+  let { major, minor, patch } = parseSemver(currentVersion);
 
   if (isMajor) {
     major += 1;
@@ -207,6 +256,48 @@ function computeNextVersion(currentVersion, { isMajor = false, isHotfix = false,
     releaseVersion,
     snapshotVersion
   };
+}
+
+/**
+ * Computes the target -SNAPSHOT version for sync-main-to-develop.
+ * - Uses bumpType ('minor' | 'patch' | 'major') when provided (workflow_dispatch),
+ *   otherwise defaults to minor (or major if isMajor === true) for workflow_run.
+ * - Never downgrades below developVersion (if provided and non-empty), returning
+ *   max(candidate, developVersion) as X.Y.Z-SNAPSHOT.
+ *
+ * @param {string} mainVersion
+ * @param {string} [developVersion]
+ * @param {object} [options]
+ * @param {boolean} [options.isMajor=false]
+ * @param {'minor'|'patch'|'major'} [options.bumpType]
+ * @returns {{ releaseVersion: string, snapshotVersion: string }}
+ */
+function computeDevelopSyncSnapshotVersion(mainVersion, developVersion, { isMajor = false, bumpType } = {}) {
+  let candidate;
+  if (bumpType !== undefined && bumpType !== null && bumpType !== '') {
+    if (!['minor', 'patch', 'major'].includes(bumpType)) {
+      throw new Error(`Invalid bumpType: '${bumpType}'. Expected 'minor', 'patch', or 'major'.`);
+    }
+    candidate = computeNextVersion(mainVersion, {
+      isMajor: bumpType === 'major',
+      isPatch: bumpType === 'patch'
+    });
+  } else {
+    candidate = computeNextVersion(mainVersion, { isMajor: Boolean(isMajor) });
+  }
+
+  const cleanDevelop = typeof developVersion === 'string' ? developVersion.trim() : '';
+  if (cleanDevelop) {
+    const developParsed = parseSemver(cleanDevelop);
+    if (compareSemver(candidate.releaseVersion, developParsed.clean) < 0) {
+      return {
+        releaseVersion: developParsed.clean,
+        snapshotVersion: `${developParsed.clean}-SNAPSHOT`
+      };
+    }
+  }
+
+  return candidate;
 }
 
 /**
@@ -497,6 +588,10 @@ module.exports = {
   calculateBranchMetadata,
   validateBranchTarget,
   computeNextVersion,
+  parseSemver,
+  compareSemver,
+  extractPomVersion,
+  computeDevelopSyncSnapshotVersion,
   stampChangelogRelease,
   initializeUnreleasedChangelog,
   extractReleaseNotes,
