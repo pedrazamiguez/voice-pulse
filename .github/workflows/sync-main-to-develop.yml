@@ -82,24 +82,10 @@ jobs:
               const bumpType = context.payload.inputs?.bump_type || 'minor';
               versionCalc = computeDevelopSyncSnapshotVersion(currentVersion, developVersion, { bumpType });
             } else {
-              let isMajor = false;
-              const commitMsg = execSync('git log -1 --pretty=%B', { encoding: 'utf8' });
-              const prMatch = commitMsg.match(/merge pull request #(\d+)/i) || commitMsg.match(/\(#(\d+)\)/);
-              if (prMatch) {
-                const prNum = prMatch[1];
-                try {
-                  const prData = await github.rest.pulls.get({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    pull_number: parseInt(prNum, 10)
-                  });
-                  const labels = (prData.data.labels || []).map(l => l.name.toLowerCase());
-                  isMajor = labels.includes('major');
-                } catch (e) {
-                  core.warning(`Could not fetch PR #${prNum} labels: ${e.message}`);
-                }
-              }
-              versionCalc = computeDevelopSyncSnapshotVersion(currentVersion, developVersion, { isMajor });
+              // Automated post-release sync always advances to the next minor iteration
+              // (monotonic, non-downgrading vs origin/develop). Never bump major based on
+              // labels of the release that just shipped.
+              versionCalc = computeDevelopSyncSnapshotVersion(currentVersion, developVersion);
             }
 
             const { releaseVersion, snapshotVersion } = versionCalc;

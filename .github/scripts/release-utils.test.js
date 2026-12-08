@@ -4,6 +4,7 @@ const {
   calculateBranchMetadata,
   validateBranchTarget,
   computeNextVersion,
+  computeReleaseVersion,
   parseSemver,
   compareSemver,
   extractPomVersion,
@@ -548,15 +549,22 @@ test('computeDevelopSyncSnapshotVersion — monotonic non-downgrading develop sy
     });
   });
 
-  await t.test('major sync bumps main to next major unless develop is already higher', () => {
-    const res = computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT', { isMajor: true });
-    assert.deepEqual(res, {
-      releaseVersion: '1.0.0',
-      snapshotVersion: '1.0.0-SNAPSHOT'
+  await t.test('post-major release sync advances to next minor snapshot (1.0.0 -> 1.1.0-SNAPSHOT), never double-bumping major', () => {
+    const resAfterPreBumpedMajor = computeDevelopSyncSnapshotVersion('1.0.0', '1.0.0-SNAPSHOT');
+    assert.deepEqual(resAfterPreBumpedMajor, {
+      releaseVersion: '1.1.0',
+      snapshotVersion: '1.1.0-SNAPSHOT'
     });
 
-    const aheadRes = computeDevelopSyncSnapshotVersion('0.10.0', '1.1.0-SNAPSHOT', { isMajor: true });
-    assert.deepEqual(aheadRes, {
+    const resAfterDirectMajor = computeDevelopSyncSnapshotVersion('1.0.0', '0.11.0-SNAPSHOT');
+    assert.deepEqual(resAfterDirectMajor, {
+      releaseVersion: '1.1.0',
+      snapshotVersion: '1.1.0-SNAPSHOT'
+    });
+
+    // Passing legacy/unexpected isMajor option must be ignored on automatic sync
+    const resIgnoringIsMajor = computeDevelopSyncSnapshotVersion('1.0.0', '1.0.0-SNAPSHOT', { isMajor: true });
+    assert.deepEqual(resIgnoringIsMajor, {
       releaseVersion: '1.1.0',
       snapshotVersion: '1.1.0-SNAPSHOT'
     });
@@ -575,9 +583,67 @@ test('computeDevelopSyncSnapshotVersion — monotonic non-downgrading develop sy
       computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT', { bumpType: 'major' }),
       { releaseVersion: '1.0.0', snapshotVersion: '1.0.0-SNAPSHOT' }
     );
+    assert.deepEqual(
+      computeDevelopSyncSnapshotVersion('0.10.0', '1.1.0-SNAPSHOT', { bumpType: 'major' }),
+      { releaseVersion: '1.1.0', snapshotVersion: '1.1.0-SNAPSHOT' }
+    );
     assert.throws(
       () => computeDevelopSyncSnapshotVersion('0.10.0', '0.10.0-SNAPSHOT', { bumpType: 'invalid' }),
       /Invalid bumpType/
+    );
+  });
+});
+
+test('computeReleaseVersion — release branch version calculation', async (t) => {
+  await t.test('strips -SNAPSHOT for standard (non-major) releases', () => {
+    assert.deepEqual(
+      computeReleaseVersion('0.11.0-SNAPSHOT', { isMajor: false, mainVersion: '0.10.0' }),
+      { releaseVersion: '0.11.0' }
+    );
+    assert.deepEqual(
+      computeReleaseVersion('1.1.0-SNAPSHOT', { isMajor: false, mainVersion: '1.0.0' }),
+      { releaseVersion: '1.1.0' }
+    );
+    assert.deepEqual(
+      computeReleaseVersion('1.0.0-SNAPSHOT', { isMajor: false, mainVersion: '0.10.0' }),
+      { releaseVersion: '1.0.0' }
+    );
+  });
+
+  await t.test('bumps to (major+1).0.0 when Major Release is checked on a minor snapshot', () => {
+    assert.deepEqual(
+      computeReleaseVersion('0.11.0-SNAPSHOT', { isMajor: true, mainVersion: '0.10.0' }),
+      { releaseVersion: '1.0.0' }
+    );
+    assert.deepEqual(
+      computeReleaseVersion('1.3.0-SNAPSHOT', { isMajor: true, mainVersion: '1.2.0' }),
+      { releaseVersion: '2.0.0' }
+    );
+    assert.deepEqual(
+      computeReleaseVersion('0.0.0-SNAPSHOT', { isMajor: true, mainVersion: '' }),
+      { releaseVersion: '1.0.0' }
+    );
+  });
+
+  await t.test('does not double-bump when develop is already pre-bumped to an unreleased X.0.0-SNAPSHOT', () => {
+    assert.deepEqual(
+      computeReleaseVersion('1.0.0-SNAPSHOT', { isMajor: true, mainVersion: '0.10.0' }),
+      { releaseVersion: '1.0.0' }
+    );
+    assert.deepEqual(
+      computeReleaseVersion('1.0.0-SNAPSHOT', { isMajor: true, mainVersion: '' }),
+      { releaseVersion: '1.0.0' }
+    );
+    assert.deepEqual(
+      computeReleaseVersion('2.0.0-SNAPSHOT', { isMajor: true, mainVersion: '1.4.0' }),
+      { releaseVersion: '2.0.0' }
+    );
+  });
+
+  await t.test('bumps major when main already released the same X.0.0 major version', () => {
+    assert.deepEqual(
+      computeReleaseVersion('1.0.0-SNAPSHOT', { isMajor: true, mainVersion: '1.0.0' }),
+      { releaseVersion: '2.0.0' }
     );
   });
 });

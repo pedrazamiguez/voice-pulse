@@ -21,6 +21,7 @@ jobs:
       branch_name: ${{ steps.branch-meta.outputs.branch_name }}
       base_branch: ${{ steps.branch-meta.outputs.base_branch }}
       is_release: ${{ steps.branch-meta.outputs.is_release }}
+      is_major: ${{ steps.branch-meta.outputs.is_major }}
       is_hotfix: ${{ steps.branch-meta.outputs.is_hotfix }}
       is_created: ${{ steps.branch-meta.outputs.is_created }}
     steps:
@@ -103,9 +104,12 @@ jobs:
             const branchName = `${prefix}VP-${issueNumber}-${slug}`;
             core.info(`Target branch name: ${branchName} from base: ${baseBranch}`);
 
+            const isMajor = isRelease && /\[x\]\s*Major Release/i.test(context.payload.issue.body || '');
+
             core.setOutput('branch_name', branchName);
             core.setOutput('base_branch', baseBranch);
             core.setOutput('is_release', isRelease ? 'true' : 'false');
+            core.setOutput('is_major', isMajor ? 'true' : 'false');
             core.setOutput('is_hotfix', isHotfix ? 'true' : 'false');
 
             const owner = context.repo.owner;
@@ -180,11 +184,35 @@ jobs:
           java-version: '21'
           cache: 'maven'
 
-      - name: Strip SNAPSHOT & Stamp CHANGELOG
+      - name: Set up Node.js for Release
+        if: steps.branch-meta.outputs.is_release == 'true' && steps.branch-meta.outputs.is_created == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Set Release Version & Stamp CHANGELOG
         if: steps.branch-meta.outputs.is_release == 'true' && steps.branch-meta.outputs.is_created == 'true'
         run: |
-          ./mvnw versions:set -DremoveSnapshot=true -DgenerateBackupPoms=false
-          VERSION=$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout)
+          DEVELOP_VERSION=$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout)
+          git fetch origin +refs/heads/main:refs/remotes/origin/main || true
+
+          VERSION=$(DEVELOP_VERSION="$DEVELOP_VERSION" IS_MAJOR="${{ steps.branch-meta.outputs.is_major }}" node -e '
+            const { execSync } = require("child_process");
+            const { computeReleaseVersion, extractPomVersion } = require("./.github/scripts/release-utils.js");
+            let mainVersion = "";
+            try {
+              const mainPom = execSync("git show origin/main:pom.xml", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+              mainVersion = extractPomVersion(mainPom);
+            } catch (_) {}
+            const { releaseVersion } = computeReleaseVersion(process.env.DEVELOP_VERSION, {
+              isMajor: process.env.IS_MAJOR === "true",
+              mainVersion
+            });
+            process.stdout.write(releaseVersion);
+          ')
+
+          echo "Computed release version: $VERSION (from $DEVELOP_VERSION, isMajor=${{ steps.branch-meta.outputs.is_major }})"
+          ./mvnw versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
           TODAY=$(date -u +'%Y-%m-%d')
 
           # Update CHANGELOG.md using release-utils stampChangelogRelease
@@ -218,7 +246,7 @@ jobs:
             const owner = context.repo.owner;
             const repo = context.repo.repo;
 
-            const isMajor = /\[x\]\s*Major Release/i.test(context.payload.issue.body || '');
+            const isMajor = '${{ steps.branch-meta.outputs.is_major }}' === 'true';
 
             const prTitle = cleanedTitle.endsWith(`(#${issueNumber})`)
               ? cleanedTitle
