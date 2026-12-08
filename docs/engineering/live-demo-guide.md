@@ -116,7 +116,7 @@ Use any of the preloaded SkyWay Airlines disruption fixtures during the live cal
    ```bash
    make demo DEMO_MODE=hybrid   # or `make demo` for full Ollama local-ai
    ```
-   *(First boot in `DEMO_MODE=local` pulls `llama3.1` in `voicepulse-ollama-init` and caches it in the `voicepulse_ollama_data` volume.)*
+   *(First boot in `local` or `hybrid` mode automatically downloads `${STT_MODEL:-Systran/faster-whisper-small}` in `voicepulse-stt-whisper-init` and caches it in the `voicepulse_stt_hf_cache` volume. In `DEMO_MODE=local`, `voicepulse-ollama-init` also pulls `llama3.1` and caches it in `voicepulse_ollama_data`.)*
 2. Run the automated readiness verification:
    ```bash
    make verify-demo DEMO_MODE=hybrid
@@ -186,4 +186,5 @@ Use any of the preloaded SkyWay Airlines disruption fixtures during the live cal
 | **Operator Console cannot connect audio bridge** | `GATEWAY_WS_BASE_URL` pointing to an internal Docker hostname | Verify `GET http://localhost:8082/api/operators/console/config` returns `ws://localhost:8080`. `docker-compose.demo.yml` sets `GATEWAY_WS_BASE_URL=ws://localhost:8080` by default. |
 | **Caller hears their own voice echoed immediately** | `GATEWAY_KAFKA_ECHO_ON_ACK=true` enabled | Ensure `GATEWAY_KAFKA_ECHO_ON_ACK=false` (default in `docker-compose.demo.yml`). |
 | **`ollama-init` taking several minutes on first boot** | Initial 4.7 GB `llama3.1` pull | Wait for `docker logs -f voicepulse-ollama-init` to complete once (cached in `voicepulse_ollama_data`), or use `make demo DEMO_MODE=hybrid` for instant CPU-friendly voice demos. |
+| **`stt-whisper-init` downloading or STT returning `404` on `/v1/audio/transcriptions`** | Initial Whisper model download in progress or missing from `voicepulse_stt_hf_cache` | Monitor first-boot download progress with `docker logs -f voicepulse-stt-whisper-init` (cached in `voicepulse_stt_hf_cache` for subsequent boots) and verify the model is registered via `curl -fsS http://localhost:8000/v1/models`. |
 | **Port already in use (`8080`, `8081`, `8082`, `9092`, `6379`, `5432`, or observability `3000`, `9090`, `4317`, `4318`, `8888`, `8889`, `13133`)** | Previous `docker-compose.yml` or `docker-compose.infra.yml` stack still running | Run `make docker-stack-down` / `make docker-infra-down` or `make demo-down` before starting. |

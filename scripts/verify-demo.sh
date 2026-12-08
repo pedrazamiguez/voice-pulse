@@ -74,12 +74,17 @@ wait_for_init_success() {
 
     log_info "Awaiting completion of ${container_name} (max ${max_wait_sec}s)..."
     while [ "$elapsed" -lt "$max_wait_sec" ]; do
-        local running exit_code
-        running=$(docker inspect --format='{{.State.Running}}' "$container_name" 2>/dev/null || echo "true")
+        local status exit_code
+        status=$(docker inspect --format='{{.State.Status}}' "$container_name" 2>/dev/null || echo "missing")
         exit_code=$(docker inspect --format='{{.State.ExitCode}}' "$container_name" 2>/dev/null || echo "1")
-        if [ "$running" = "false" ] && [ "$exit_code" = "0" ]; then
-            log_success "${container_name} completed with exit code 0"
-            return 0
+        if [ "$status" = "exited" ]; then
+            if [ "$exit_code" = "0" ]; then
+                log_success "${container_name} completed with exit code 0"
+                return 0
+            fi
+            log_fail "${container_name} exited with non-zero code ${exit_code}"
+        elif [ "$status" = "dead" ]; then
+            log_fail "${container_name} entered dead state (exit code ${exit_code})"
         fi
         sleep 2
         elapsed=$((elapsed + 2))
@@ -142,6 +147,24 @@ wait_for_http "MCP Telephony Routing Server (/health)" "http://localhost:8093/he
 if [ "$DEMO_MODE" = "local" ] || [ "$DEMO_MODE" = "hybrid" ]; then
     wait_for_healthy "voicepulse-stt-whisper" 180
     wait_for_http "STT Whisper Sidecar (/health)" "http://localhost:8000/health" 30
+    wait_for_init_success "voicepulse-stt-whisper-init" 300
+
+    stt_model="${STT_MODEL:-Systran/faster-whisper-small}"
+    stt_models_json=$(curl -fsS "http://localhost:8000/v1/models")
+    if ! python3 - "$stt_models_json" "$stt_model" <<'PYEOF'
+import json, sys
+payload = json.loads(sys.argv[1])
+expected = sys.argv[2]
+ids = [m.get("id") for m in payload.get("data", []) if isinstance(m, dict)]
+if expected not in ids:
+    print(f"Expected STT model '{expected}' not found in /v1/models: {ids}", file=sys.stderr)
+    sys.exit(1)
+print(f"STT Whisper model '{expected}' is registered in /v1/models")
+PYEOF
+    then
+        log_fail "STT Whisper model '${stt_model}' is missing from http://localhost:8000/v1/models"
+    fi
+    log_success "STT Whisper model '${stt_model}' verified in /v1/models"
 
     wait_for_healthy "voicepulse-tts-kokoro" 180
     wait_for_http "TTS Kokoro Sidecar (/health)" "http://localhost:8880/health" 30
