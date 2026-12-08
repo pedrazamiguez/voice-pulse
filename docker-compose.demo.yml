@@ -131,6 +131,28 @@ services:
     networks:
       - voicepulse-net
 
+  stt-whisper-init:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    container_name: voicepulse-stt-whisper-init
+    profiles:
+      - local-ai
+      - hybrid
+    depends_on:
+      stt-whisper:
+        condition: service_healthy
+    environment:
+      STT_MODEL: "${STT_MODEL:-Systran/faster-whisper-small}"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        echo "Ensuring Speaches STT model $${STT_MODEL} is available..."
+        curl -fsS -X POST "http://stt-whisper:8000/v1/models/$${STT_MODEL}"
+        curl -fsS "http://stt-whisper:8000/v1/models/$${STT_MODEL}" > /dev/null
+    networks:
+      - voicepulse-net
+
   tts-kokoro:
     image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
     container_name: voicepulse-tts-kokoro
