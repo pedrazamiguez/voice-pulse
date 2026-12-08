@@ -159,6 +159,22 @@ public class CallControlSignalingConsumer {
                     ex.getMessage());
         }
 
+        if (telemetry.telemetryType() == CallTelemetryType.CALL_STATE
+                && "HANDOFF_READY".equalsIgnoreCase(telemetry.state())) {
+            CallSessionId sessionId = CallSessionId.fromCallId(telemetry.callId());
+            try {
+                bridgeOperatorAudioUseCase.markHandoffReady(sessionId, telemetry.timestamp());
+            } catch (CallSessionNotFoundException ex) {
+                log.debug(
+                        "Session already absent on HANDOFF_READY telemetry: callId={}", sessionId);
+            } catch (Exception ex) {
+                log.warn(
+                        "Failed to mark session HANDOFF_READY: callId={}, error={}",
+                        sessionId,
+                        ex.getMessage());
+            }
+        }
+
         if (telemetry.telemetryType() == CallTelemetryType.HANDOFF_COMPLETED) {
             CallSessionId sessionId = CallSessionId.fromCallId(telemetry.callId());
             try {

@@ -114,4 +114,112 @@ class CallSessionBridgeTest {
                                         sessionId, "op-2", " "))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName(
+            "markHandoffReady tracks closing turn progression from AwaitingClosingAudio to"
+                    + " StreamingClosingAudio to Completed even while Bridged")
+    void shouldProgressClosingHandoffTurnStateAcrossBridge() {
+        CallSessionId sessionId = CallSessionId.generate();
+        Instant t0 = Instant.parse("2026-12-08T10:00:00Z");
+        CallSession session = CallSession.start(sessionId, t0);
+
+        // Observe turn 1 (non-closing) and turn 2 (interrupted pre-barge-in without final chunk)
+        assertThat(session.canDeliverBotAudio(1L, true, true, t0.plusSeconds(1))).isTrue();
+        assertThat(session.canDeliverBotAudio(2L, false, true, t0.plusSeconds(2))).isTrue();
+        assertThat(session.highestObservedBotTurnId()).isEqualTo(2L);
+        assertThat(session.lastClosedBotTurnId()).isEqualTo(1L);
+
+        // HANDOFF_READY sets AwaitingClosingAudio(minExclusiveTurnId = 2L)
+        Instant handoffAt = t0.plusSeconds(3);
+        session.markHandoffReady(handoffAt);
+        assertThat(session.closingHandoffTurnState())
+                .isInstanceOf(ClosingHandoffTurnState.AwaitingClosingAudio.class);
+        assertThat(
+                        ((ClosingHandoffTurnState.AwaitingClosingAudio)
+                                        session.closingHandoffTurnState())
+                                .minExclusiveTurnId())
+                .isEqualTo(2L);
+        assertThat(session.shouldPreserveClosingBotAudioOnBridge(handoffAt.plusMillis(100)))
+                .isTrue();
+
+        // Early OperatorRerouteSignal bridges the session before closing TTS chunks arrive
+        session.rerouteToOperator(
+                "op-42",
+                "/ws/operators/op-42/calls/" + sessionId + "/audio",
+                handoffAt.plusMillis(200));
+
+        // Pre-barge-in / stale turns <= 2L are rejected while Bridged
+        assertThat(session.canDeliverBotAudio(1L, false, true, handoffAt.plusMillis(300)))
+                .isFalse();
+        assertThat(session.canDeliverBotAudio(2L, false, true, handoffAt.plusMillis(300)))
+                .isFalse();
+
+        // Turn 3 (closing HandoffReady turn) progresses Awaiting -> Streaming -> Completed
+        assertThat(session.canDeliverBotAudio(3L, false, true, handoffAt.plusMillis(400))).isTrue();
+        assertThat(session.closingHandoffTurnState())
+                .isInstanceOf(ClosingHandoffTurnState.StreamingClosingAudio.class);
+        assertThat(session.canDeliverBotAudio(99L, false, true, handoffAt.plusMillis(450)))
+                .isFalse();
+        assertThat(session.canDeliverBotAudio(3L, false, true, handoffAt.plusMillis(500))).isTrue();
+        assertThat(session.canDeliverBotAudio(3L, true, true, handoffAt.plusMillis(600))).isTrue();
+        assertThat(session.closingHandoffTurnState())
+                .isEqualTo(new ClosingHandoffTurnState.Completed());
+
+        // Preservation stays true for just-delivered closing audio so Web Audio isn't flushed
+        assertThat(session.shouldPreserveClosingBotAudioOnBridge(handoffAt.plusMillis(700)))
+                .isTrue();
+        // Subsequent/stale turns after Completed are rejected while Bridged
+        assertThat(session.canDeliverBotAudio(3L, false, true, handoffAt.plusMillis(800)))
+                .isFalse();
+        assertThat(session.canDeliverBotAudio(4L, false, true, handoffAt.plusMillis(800)))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName(
+            "closing handoff allowance expires fail-open after deadline, on barge-in, and on"
+                    + " operator speech")
+    void shouldExpireCancelAndCutOffClosingHandoffAllowance() {
+        Instant t0 = Instant.parse("2026-12-08T10:00:00Z");
+
+        // 1. Fail-open deadline expiry
+        CallSessionId expiredId = CallSessionId.generate();
+        CallSession expired = CallSession.start(expiredId, t0);
+        expired.markHandoffReady(t0.plusSeconds(1));
+        expired.rerouteToOperator(
+                "op-1", "/ws/operators/op-1/calls/" + expiredId + "/audio", t0.plusSeconds(2));
+        Instant pastDeadline = t0.plusSeconds(40);
+        assertThat(expired.shouldPreserveClosingBotAudioOnBridge(pastDeadline)).isFalse();
+        assertThat(expired.canDeliverBotAudio(1L, false, true, pastDeadline)).isFalse();
+        assertThat(expired.closingHandoffTurnState())
+                .isEqualTo(new ClosingHandoffTurnState.Completed());
+
+        // 2. Caller barge-in cancellation
+        CallSessionId bargedId = CallSessionId.generate();
+        CallSession barged = CallSession.start(bargedId, t0);
+        barged.markHandoffReady(t0.plusSeconds(1));
+        barged.rerouteToOperator(
+                "op-2", "/ws/operators/op-2/calls/" + bargedId + "/audio", t0.plusSeconds(2));
+        assertThat(barged.canDeliverBotAudio(1L, false, true, t0.plusSeconds(3))).isTrue();
+        assertThat(barged.cancelClosingHandoffOnBargeIn()).isTrue();
+        assertThat(barged.cancelClosingHandoffOnBargeIn()).isFalse();
+        assertThat(barged.shouldPreserveClosingBotAudioOnBridge(t0.plusSeconds(4))).isFalse();
+        assertThat(barged.canDeliverBotAudio(1L, false, true, t0.plusSeconds(4))).isFalse();
+
+        // 3. Operator speech cutoff
+        CallSessionId operatorSpokeId = CallSessionId.generate();
+        CallSession operatorSpoke = CallSession.start(operatorSpokeId, t0);
+        operatorSpoke.markHandoffReady(t0.plusSeconds(1));
+        operatorSpoke.rerouteToOperator(
+                "op-3",
+                "/ws/operators/op-3/calls/" + operatorSpokeId + "/audio",
+                t0.plusSeconds(2));
+        assertThat(operatorSpoke.canDeliverBotAudio(1L, false, true, t0.plusSeconds(3))).isTrue();
+        assertThat(operatorSpoke.completeClosingHandoffAudioOnOperatorSpeech()).isTrue();
+        assertThat(operatorSpoke.completeClosingHandoffAudioOnOperatorSpeech()).isFalse();
+        assertThat(operatorSpoke.canDeliverBotAudio(1L, false, true, t0.plusSeconds(4))).isFalse();
+        assertThat(operatorSpoke.shouldPreserveClosingBotAudioOnBridge(t0.plusSeconds(4)))
+                .isFalse();
+    }
 }

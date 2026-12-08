@@ -41,6 +41,22 @@ public class OperatorAudioBridgeService implements BridgeOperatorAudioUseCase {
     }
 
     @Override
+    public void markHandoffReady(CallSessionId sessionId, Instant occurredAt) {
+        Objects.requireNonNull(sessionId, SESSION_ID_NULL_MSG);
+        Objects.requireNonNull(occurredAt, "occurredAt cannot be null");
+
+        CallSession session =
+                sessionRegistry
+                        .findById(sessionId)
+                        .orElseThrow(() -> new CallSessionNotFoundException(sessionId));
+
+        Instant now = Instant.now();
+        Instant deadlineAnchor = occurredAt.isAfter(now) ? occurredAt : now;
+        session.markHandoffReady(deadlineAnchor);
+        sessionRegistry.save(session);
+    }
+
+    @Override
     public void activateBridge(
             CallSessionId sessionId, String operatorId, String bridgeEndpoint, Instant bridgedAt) {
         Objects.requireNonNull(sessionId, SESSION_ID_NULL_MSG);
@@ -55,9 +71,12 @@ public class OperatorAudioBridgeService implements BridgeOperatorAudioUseCase {
                         .findById(sessionId)
                         .orElseThrow(() -> new CallSessionNotFoundException(sessionId));
 
+        boolean preserveClosingAudio = session.shouldPreserveClosingBotAudioOnBridge(bridgedAt);
         session.rerouteToOperator(operatorId, bridgeEndpoint, bridgedAt);
         sessionRegistry.save(session);
-        audioPlaybackControlPort.interruptPlayback(sessionId);
+        if (!preserveClosingAudio) {
+            audioPlaybackControlPort.interruptPlayback(sessionId);
+        }
         operatorAudioBridgePort.activateBridge(sessionId, operatorId);
     }
 
@@ -96,6 +115,9 @@ public class OperatorAudioBridgeService implements BridgeOperatorAudioUseCase {
                     "Operator " + operatorId + " is not authorized for session " + sessionId);
         }
 
+        if (session.completeClosingHandoffAudioOnOperatorSpeech()) {
+            sessionRegistry.save(session);
+        }
         operatorAudioBridgePort.relayOperatorAudio(sessionId, operatorId, pcmData);
     }
 

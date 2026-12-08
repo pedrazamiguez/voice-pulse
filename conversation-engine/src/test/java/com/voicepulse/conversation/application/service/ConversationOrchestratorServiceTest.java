@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
+import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
@@ -75,6 +76,7 @@ class ConversationOrchestratorServiceTest {
     @Mock private SyntheticInferenceDelayPort syntheticInferenceDelayPort;
     @Mock private SpeechToTextPort speechToTextPort;
     @Mock private OutboundAudioStreamingService outboundAudioStreamingService;
+    @Mock private DisruptionTriageCoordinator triageCoordinator;
 
     @Captor private ArgumentCaptor<CallStateTransitioned> transitionCaptor;
 
@@ -114,7 +116,8 @@ class ConversationOrchestratorServiceTest {
                         syntheticInferenceDelayPort,
                         speechToTextPort,
                         sttVirtualThreadExecutor,
-                        outboundAudioStreamingService);
+                        outboundAudioStreamingService,
+                        triageCoordinator);
         callId = CallId.generate();
         now = Instant.now();
     }
@@ -238,7 +241,8 @@ class ConversationOrchestratorServiceTest {
                         Tuple.tuple(TranscriptSpeaker.BOT, confirmationPrompt));
 
         verify(outboundAudioStreamingService)
-                .streamResponseAsync(eq(callId), eq(confirmationPrompt), eq(now));
+                .streamResponseAsync(
+                        eq(callId), eq(confirmationPrompt), eq(now), any(Runnable.class));
     }
 
     @Test
@@ -788,5 +792,102 @@ class ConversationOrchestratorServiceTest {
         assertThatThrownBy(() -> service.terminateConversation(callId, "CLIENT_HANGUP", null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("terminatedAt");
+    }
+
+    @Test
+    @DisplayName(
+            "progressTurn entering HandoffReady defers publishTicketIntent until"
+                    + " streamResponseAsync invokes onPlaybackComplete")
+    void progressTurn_enteringHandoffReady_defersTicketIntentUntilPlaybackCompletes() {
+        ConversationSession session = service.startConversation(callId, now);
+        session.promptPassengerDetails(1);
+        session.awaitBookingConfirmation("A8F9X2", now);
+        session.confirmBooking("A8F9X2", "Andres", "SW-104", now);
+
+        CallSessionState.HandoffReady handoffReady =
+                new CallSessionState.HandoffReady("ticket-1", "DISRUPTION_DESK_GOLD");
+        when(dialogProcessor.processTurn(
+                        any(ConversationSession.class), eq("hotel please"), eq(now)))
+                .thenAnswer(
+                        invocation -> {
+                            ConversationSession s = invocation.getArgument(0);
+                            s.prepareHandoff("ticket-1", "DISRUPTION_DESK_GOLD");
+                            return new DialogTurnResult(
+                                    "Transferring you now.", handoffReady, Optional.empty(), 100L);
+                        });
+
+        ArgumentCaptor<Runnable> callbackCaptor = ArgumentCaptor.forClass(Runnable.class);
+        service.progressTurn(callId, "hotel please", now);
+
+        verify(triageCoordinator, never()).publishTicketIntent(any(), any());
+        verify(outboundAudioStreamingService)
+                .streamResponseAsync(
+                        eq(callId), eq("Transferring you now."), eq(now), callbackCaptor.capture());
+
+        callbackCaptor.getValue().run();
+        verify(triageCoordinator).publishTicketIntent(session, now);
+    }
+
+    @Test
+    @DisplayName(
+            "progressTurn entering HandoffReady suppresses deferred publishTicketIntent when"
+                    + " session is terminated before playback completion")
+    void progressTurn_enteringHandoffReady_suppressesTicketIntentWhenTerminated() {
+        ConversationSession session = service.startConversation(callId, now);
+        session.promptPassengerDetails(1);
+        session.awaitBookingConfirmation("A8F9X2", now);
+        session.confirmBooking("A8F9X2", "Andres", "SW-104", now);
+
+        CallSessionState.HandoffReady handoffReady =
+                new CallSessionState.HandoffReady("ticket-2", "DISRUPTION_DESK_GOLD");
+        when(dialogProcessor.processTurn(
+                        any(ConversationSession.class), eq("hotel please"), eq(now)))
+                .thenAnswer(
+                        invocation -> {
+                            ConversationSession s = invocation.getArgument(0);
+                            s.prepareHandoff("ticket-2", "DISRUPTION_DESK_GOLD");
+                            return new DialogTurnResult(
+                                    "Transferring you now.", handoffReady, Optional.empty(), 100L);
+                        });
+
+        ArgumentCaptor<Runnable> callbackCaptor = ArgumentCaptor.forClass(Runnable.class);
+        service.progressTurn(callId, "hotel please", now);
+        verify(outboundAudioStreamingService)
+                .streamResponseAsync(
+                        eq(callId), eq("Transferring you now."), eq(now), callbackCaptor.capture());
+
+        service.terminateConversation(callId, "CLIENT_HANGUP", now.plusSeconds(1));
+        callbackCaptor.getValue().run();
+
+        verify(triageCoordinator, never()).publishTicketIntent(any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "progressTurn entering HandoffReady publishes ticket intent immediately fail-open when"
+                    + " response text is blank")
+    void progressTurn_enteringHandoffReadyWithBlankResponse_publishesImmediatelyFailOpen() {
+        ConversationSession session = service.startConversation(callId, now);
+        session.promptPassengerDetails(1);
+        session.awaitBookingConfirmation("A8F9X2", now);
+        session.confirmBooking("A8F9X2", "Andres", "SW-104", now);
+
+        CallSessionState.HandoffReady handoffReady =
+                new CallSessionState.HandoffReady("ticket-3", "DISRUPTION_DESK_GOLD");
+        when(dialogProcessor.processTurn(
+                        any(ConversationSession.class), eq("hotel please"), eq(now)))
+                .thenAnswer(
+                        invocation -> {
+                            ConversationSession s = invocation.getArgument(0);
+                            s.prepareHandoff("ticket-3", "DISRUPTION_DESK_GOLD");
+                            return new DialogTurnResult(
+                                    "   ", handoffReady, Optional.empty(), 100L);
+                        });
+
+        service.progressTurn(callId, "hotel please", now);
+
+        verify(outboundAudioStreamingService, never())
+                .streamResponseAsync(any(), any(), any(), any());
+        verify(triageCoordinator).publishTicketIntent(session, now);
     }
 }

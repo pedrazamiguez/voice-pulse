@@ -298,6 +298,7 @@ class EndToEndLiveVoicePipelineIntegrationTest {
                     .untilAsserted(
                             () -> {
                                 wireMockStubs.verifySttCalled(3);
+                                wireMockStubs.verifyTtsCalledAtLeast(4);
                                 wireMockStubs.verifyTicketFinalized("A8F9X2");
                                 wireMockStubs.verifyRoutingTransferred(callId, GOLD_SKILL_GROUP);
 
@@ -320,8 +321,11 @@ class EndToEndLiveVoicePipelineIntegrationTest {
 
                                 assertThat(bridgeRegistry.getAssignedOperatorId(sessionId))
                                         .contains(OPERATOR_ID);
+                                assertThat(callerReceivedBinary).hasSizeGreaterThanOrEqualTo(12);
+                                assertThat(callerControlMsgs)
+                                        .anyMatch(msg -> msg.contains("\"state\":\"TRANSFERRED\""));
                                 assertThat(countInterruptMessages(callerControlMsgs))
-                                        .isGreaterThanOrEqualTo(interruptsBeforeTurn3 + 2);
+                                        .isEqualTo(interruptsBeforeTurn3 + 1);
                                 assertThat(consoleFrames)
                                         .anyMatch(
                                                 f -> "ASSIGNMENT".equals(f.path("type").asText()));

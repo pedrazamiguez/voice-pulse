@@ -2,6 +2,7 @@ package com.voicepulse.gateway.domain.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -12,6 +13,7 @@ import com.voicepulse.gateway.domain.exception.InvalidAudioFrameException;
 import com.voicepulse.gateway.domain.model.BridgeAuthorizationStatus;
 import com.voicepulse.gateway.domain.model.CallSession;
 import com.voicepulse.gateway.domain.model.CallSessionState;
+import com.voicepulse.gateway.domain.model.ClosingHandoffTurnState;
 import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.outbound.AudioPlaybackControlPort;
 import com.voicepulse.gateway.domain.ports.outbound.OperatorAudioBridgePort;
@@ -199,5 +201,60 @@ class OperatorAudioBridgeServiceTest {
         service.handleOperatorDisconnected(sessionId, "op-9");
 
         verify(operatorAudioBridgePort).detachOperator(sessionId, "op-9");
+    }
+
+    @Test
+    @DisplayName(
+            "activateBridge suppresses interruptPlayback when HANDOFF_READY closing audio is"
+                    + " pending and relayOperatorAudio cuts off remaining allowance")
+    void shouldSuppressInterruptPlaybackForClosingHandoffAndCutOffOnOperatorSpeech() {
+        CallSessionId sessionId = CallSessionId.generate();
+        Instant createdAt = Instant.now().minusSeconds(10);
+        Instant handoffAt = createdAt.plusSeconds(3);
+        Instant bridgedAt = handoffAt.plusMillis(100);
+        CallSession session = CallSession.start(sessionId, createdAt);
+        when(sessionRegistry.findById(sessionId)).thenReturn(Optional.of(session));
+
+        service.markHandoffReady(sessionId, handoffAt);
+        assertThat(session.closingHandoffTurnState())
+                .isInstanceOf(ClosingHandoffTurnState.AwaitingClosingAudio.class);
+
+        String operatorId = "op-202";
+        String endpoint = "/ws/operators/op-202/calls/" + sessionId + "/audio";
+        service.activateBridge(sessionId, operatorId, endpoint, bridgedAt);
+
+        verify(audioPlaybackControlPort, never()).interruptPlayback(sessionId);
+        verify(operatorAudioBridgePort).activateBridge(sessionId, operatorId);
+        assertThat(session.canDeliverBotAudio(1L, false, true, bridgedAt.plusMillis(50))).isTrue();
+
+        byte[] pcmData = new byte[640];
+        service.relayOperatorAudio(sessionId, operatorId, pcmData);
+
+        verify(operatorAudioBridgePort).relayOperatorAudio(sessionId, operatorId, pcmData);
+        assertThat(session.closingHandoffTurnState())
+                .isEqualTo(new ClosingHandoffTurnState.Completed());
+        assertThat(session.canDeliverBotAudio(1L, false, true, bridgedAt.plusMillis(100)))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName(
+            "markHandoffReady anchors closing-audio deadline to reception time when occurredAt is"
+                    + " stale after slow LLM/TTS inference")
+    void shouldAnchorClosingDeadlineToNowWhenOccurredAtIsStale() {
+        CallSessionId sessionId = CallSessionId.generate();
+        Instant createdAt = Instant.now().minusSeconds(60);
+        CallSession session = CallSession.start(sessionId, createdAt);
+        when(sessionRegistry.findById(sessionId)).thenReturn(Optional.of(session));
+
+        Instant staleOccurredAt = Instant.now().minusSeconds(35);
+        service.markHandoffReady(sessionId, staleOccurredAt);
+
+        String operatorId = "op-slow-llm";
+        String endpoint = "/ws/operators/" + operatorId + "/calls/" + sessionId + "/audio";
+        service.activateBridge(sessionId, operatorId, endpoint, Instant.now());
+
+        verify(audioPlaybackControlPort, never()).interruptPlayback(sessionId);
+        verify(operatorAudioBridgePort).activateBridge(sessionId, operatorId);
     }
 }

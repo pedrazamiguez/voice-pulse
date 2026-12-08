@@ -187,6 +187,61 @@ class BotAudioDeliveryServiceDomainTest {
                 .hasMessageContaining("botAudioDeliveryPort cannot be null");
     }
 
+    @Test
+    @DisplayName(
+            "delivers closing HandoffReady turn frames while Bridged through isFinalChunk and"
+                    + " preempts subsequent or stale turnIds")
+    void deliversClosingHandoffAudioWhileBridgedAndPreemptsStaleTurns() {
+        CallId callId = CallId.generate();
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        Instant t0 = Instant.now().minusSeconds(4);
+        CallSession session = CallSession.start(sessionId, t0);
+
+        // Prior turn 1 delivered before HANDOFF_READY
+        OutboundAudioChunkEnvelope priorChunk = createEnvelope(callId, 1L, 0L, new byte[640], true);
+        when(sessionRegistry.findById(sessionId)).thenReturn(Optional.of(session));
+        when(botAudioDeliveryPort.deliverAudioFrame(sessionId, priorChunk.pcmData()))
+                .thenReturn(true);
+        assertThat(service.deliverBotAudio(priorChunk))
+                .isInstanceOf(BotAudioDeliveryOutcome.Delivered.class);
+
+        // HANDOFF_READY then immediate Bridged transition
+        session.markHandoffReady(Instant.now());
+        session.rerouteToOperator(
+                "op-42",
+                "/ws/operators/op-42/calls/" + sessionId + "/audio",
+                Instant.now().plusMillis(50));
+
+        // Stale turn 1 is preempted while Bridged
+        OutboundAudioChunkEnvelope staleTurn1 =
+                createEnvelope(callId, 1L, 1L, new byte[640], false);
+        assertThat(service.deliverBotAudio(staleTurn1))
+                .isEqualTo(new BotAudioDeliveryOutcome.PreemptedByBridge(sessionId, "op-42"));
+
+        // Closing turn 2 chunks 0..2 deliver cleanly while Bridged
+        byte[] chunk0Pcm = new byte[640];
+        chunk0Pcm[0] = 11;
+        OutboundAudioChunkEnvelope closing0 = createEnvelope(callId, 2L, 0L, chunk0Pcm, false);
+        when(botAudioDeliveryPort.deliverAudioFrame(sessionId, closing0.pcmData()))
+                .thenReturn(true);
+        assertThat(service.deliverBotAudio(closing0))
+                .isEqualTo(new BotAudioDeliveryOutcome.Delivered(sessionId, 2L, 0L, 640));
+
+        byte[] chunk1Pcm = new byte[640];
+        chunk1Pcm[0] = 22;
+        OutboundAudioChunkEnvelope closing1 = createEnvelope(callId, 2L, 1L, chunk1Pcm, true);
+        when(botAudioDeliveryPort.deliverAudioFrame(sessionId, closing1.pcmData()))
+                .thenReturn(true);
+        assertThat(service.deliverBotAudio(closing1))
+                .isEqualTo(new BotAudioDeliveryOutcome.Delivered(sessionId, 2L, 1L, 640));
+
+        // Subsequent or stale turns after final closing chunk are preempted
+        OutboundAudioChunkEnvelope staleTurn99 =
+                createEnvelope(callId, 99L, 0L, new byte[640], false);
+        assertThat(service.deliverBotAudio(staleTurn99))
+                .isEqualTo(new BotAudioDeliveryOutcome.PreemptedByBridge(sessionId, "op-42"));
+    }
+
     private static OutboundAudioChunkEnvelope createEnvelope(
             CallId callId, long turnId, long seq, byte[] pcmData, boolean isFinalChunk) {
         return Instancio.of(OutboundAudioChunkEnvelope.class)

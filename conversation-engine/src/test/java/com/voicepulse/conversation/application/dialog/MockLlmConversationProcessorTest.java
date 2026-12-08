@@ -202,6 +202,8 @@ class MockLlmConversationProcessorTest {
         verify(operatorRoutingPort)
                 .transferToHumanOperator(callId, "DISRUPTION_DESK_GOLD", ticket.ticketId());
 
+        verify(ticketIntentPublisherPort, never()).publishTicketFilled(any());
+        triageCoordinator.publishTicketIntent(session, now);
         verify(ticketIntentPublisherPort).publishTicketFilled(eventCaptor.capture());
         TicketFormFilledEvent publishedEvent = eventCaptor.getValue();
         assertThat(publishedEvent.callId()).isEqualTo(callId);

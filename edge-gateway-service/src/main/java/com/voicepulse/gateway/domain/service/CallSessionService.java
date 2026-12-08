@@ -132,7 +132,7 @@ public class CallSessionService
                         .findById(sessionId)
                         .orElseThrow(() -> new CallSessionNotFoundException(sessionId));
 
-        if (!session.isAcceptingBotAudio()) {
+        if (!session.cancelClosingHandoffOnBargeIn() && !session.isAcceptingBotAudio()) {
             return;
         }
 

@@ -56,6 +56,10 @@ class GatewayKafkaControlConsumerConfigurationTest {
                             () ->
                                     new BridgeOperatorAudioUseCase() {
                                         @Override
+                                        public void markHandoffReady(
+                                                CallSessionId sessionId, Instant occurredAt) {}
+
+                                        @Override
                                         public void activateBridge(
                                                 CallSessionId sessionId,
                                                 String operatorId,

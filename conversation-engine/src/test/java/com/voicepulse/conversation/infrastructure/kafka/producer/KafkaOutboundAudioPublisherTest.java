@@ -13,6 +13,8 @@ import com.voicepulse.shared.model.CallId;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeEach;
@@ -110,5 +112,28 @@ class KafkaOutboundAudioPublisherTest {
         assertThatThrownBy(() -> publisher.publish(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("envelope cannot be null");
+    }
+
+    @Test
+    @DisplayName("publish awaits final chunk completion and handles timeout fail-open")
+    void publish_finalChunk_awaitsCompletionFailOpenOnTimeout() {
+        CallId callId = CallId.generate();
+        OutboundAudioChunkEnvelope envelope =
+                new OutboundAudioChunkEnvelope(callId, 3L, 5L, Instant.now(), new byte[640], true);
+
+        CompletableFuture<SendResult<String, OutboundAudioChunkEnvelope>> pending =
+                new CompletableFuture<SendResult<String, OutboundAudioChunkEnvelope>>() {
+                    @Override
+                    public SendResult<String, OutboundAudioChunkEnvelope> get(
+                            long timeout, TimeUnit unit) throws TimeoutException {
+                        throw new TimeoutException("broker slow");
+                    }
+                };
+        when(kafkaTemplate.send(eq(OUTBOUND_TOPIC), eq(callId.toString()), eq(envelope)))
+                .thenReturn(pending);
+
+        publisher.publish(envelope);
+
+        verify(kafkaTemplate).send(OUTBOUND_TOPIC, callId.toString(), envelope);
     }
 }

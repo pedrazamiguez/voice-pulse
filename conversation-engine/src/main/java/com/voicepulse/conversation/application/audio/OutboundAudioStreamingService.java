@@ -26,6 +26,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class OutboundAudioStreamingService {
 
+    private static final Runnable NO_OP_CALLBACK = () -> {};
+
     private final @NonNull TextToSpeechPort textToSpeechPort;
     private final @NonNull OutboundAudioPublisherPort outboundAudioPublisherPort;
     private final @NonNull OutboundPlaybackRegistry playbackRegistry;
@@ -41,11 +43,27 @@ public class OutboundAudioStreamingService {
      * @param timestamp base timestamp for outbound frames
      */
     public void streamResponseAsync(CallId callId, String text, Instant timestamp) {
+        streamResponseAsync(callId, text, timestamp, NO_OP_CALLBACK);
+    }
+
+    /**
+     * Asynchronously synthesizes {@code text} into 16 kHz Mono PCM, streams 20 ms chunks, and
+     * invokes {@code onPlaybackComplete} fail-open once streaming finishes, fails, or is cancelled.
+     *
+     * @param callId unique call identifier
+     * @param text bot response text to synthesize
+     * @param timestamp base timestamp for outbound frames
+     * @param onPlaybackComplete callback invoked fail-open on all terminal paths
+     */
+    public void streamResponseAsync(
+            CallId callId, String text, Instant timestamp, Runnable onPlaybackComplete) {
         Objects.requireNonNull(callId, "callId cannot be null");
         Objects.requireNonNull(text, "text cannot be null");
         Objects.requireNonNull(timestamp, "timestamp cannot be null");
+        Objects.requireNonNull(onPlaybackComplete, "onPlaybackComplete cannot be null");
 
         if (text.isBlank()) {
+            runFailOpenCallback(callId, 0L, onPlaybackComplete);
             return;
         }
 
@@ -53,7 +71,7 @@ public class OutboundAudioStreamingService {
         try {
             Future<?> future =
                     ttsVirtualThreadExecutor.submit(
-                            () -> streamTurn(callId, turnId, text, timestamp));
+                            () -> streamTurn(callId, turnId, text, timestamp, onPlaybackComplete));
             playbackRegistry.attachTask(callId, turnId, future);
         } catch (RejectedExecutionException ex) {
             playbackRegistry.cancelActiveTurn(callId);
@@ -62,6 +80,7 @@ public class OutboundAudioStreamingService {
                     callId,
                     turnId,
                     ex);
+            runFailOpenCallback(callId, turnId, onPlaybackComplete);
         }
     }
 
@@ -87,7 +106,12 @@ public class OutboundAudioStreamingService {
         playbackRegistry.evict(callId);
     }
 
-    private void streamTurn(CallId callId, long turnId, String text, Instant timestamp) {
+    private void streamTurn(
+            CallId callId,
+            long turnId,
+            String text,
+            Instant timestamp,
+            Runnable onPlaybackComplete) {
         try {
             if (isInterruptedOrCancelled(callId, turnId)) {
                 return;
@@ -157,6 +181,20 @@ public class OutboundAudioStreamingService {
             }
         } finally {
             playbackRegistry.clearTaskIfCurrent(callId, turnId);
+            runFailOpenCallback(callId, turnId, onPlaybackComplete);
+        }
+    }
+
+    private void runFailOpenCallback(CallId callId, long turnId, Runnable onPlaybackComplete) {
+        try {
+            onPlaybackComplete.run();
+        } catch (RuntimeException ex) {
+            log.warn(
+                    "Outbound playback completion callback failed (fail-open): callId={},"
+                            + " turnId={}",
+                    callId,
+                    turnId,
+                    ex);
         }
     }
 
