@@ -189,7 +189,7 @@ class CallSessionBridgeTest {
         expired.markHandoffReady(t0.plusSeconds(1));
         expired.rerouteToOperator(
                 "op-1", "/ws/operators/op-1/calls/" + expiredId + "/audio", t0.plusSeconds(2));
-        Instant pastDeadline = t0.plusSeconds(30);
+        Instant pastDeadline = t0.plusSeconds(40);
         assertThat(expired.shouldPreserveClosingBotAudioOnBridge(pastDeadline)).isFalse();
         assertThat(expired.canDeliverBotAudio(1L, false, true, pastDeadline)).isFalse();
         assertThat(expired.closingHandoffTurnState())

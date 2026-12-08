@@ -17,7 +17,7 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public class CallSession {
 
-    private static final Duration CLOSING_AUDIO_ALLOWANCE = Duration.ofSeconds(15);
+    private static final Duration CLOSING_AUDIO_ALLOWANCE = Duration.ofSeconds(30);
 
     private final ReentrantLock lock = new ReentrantLock();
     private final CallSessionId id;
@@ -456,7 +456,8 @@ public class CallSession {
         recordObservedTurn(turnId, isFinalChunk);
         if (isFinalChunk) {
             this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
-            this.closingAudioPreserveUntil = hasPcmPayload ? awaiting.expiresAt() : null;
+            this.closingAudioPreserveUntil =
+                    hasPcmPayload ? now.plus(CLOSING_AUDIO_ALLOWANCE) : null;
             return true;
         }
         this.closingHandoffTurnState =
@@ -479,7 +480,7 @@ public class CallSession {
         if (isFinalChunk) {
             recordObservedTurn(turnId, true);
             this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
-            this.closingAudioPreserveUntil = streaming.expiresAt();
+            this.closingAudioPreserveUntil = now.plus(CLOSING_AUDIO_ALLOWANCE);
         }
         return true;
     }

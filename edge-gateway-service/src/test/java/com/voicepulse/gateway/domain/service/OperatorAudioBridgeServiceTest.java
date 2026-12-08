@@ -236,4 +236,25 @@ class OperatorAudioBridgeServiceTest {
         assertThat(session.canDeliverBotAudio(1L, false, true, bridgedAt.plusMillis(100)))
                 .isFalse();
     }
+
+    @Test
+    @DisplayName(
+            "markHandoffReady anchors closing-audio deadline to reception time when occurredAt is"
+                    + " stale after slow LLM/TTS inference")
+    void shouldAnchorClosingDeadlineToNowWhenOccurredAtIsStale() {
+        CallSessionId sessionId = CallSessionId.generate();
+        Instant createdAt = Instant.now().minusSeconds(60);
+        CallSession session = CallSession.start(sessionId, createdAt);
+        when(sessionRegistry.findById(sessionId)).thenReturn(Optional.of(session));
+
+        Instant staleOccurredAt = Instant.now().minusSeconds(35);
+        service.markHandoffReady(sessionId, staleOccurredAt);
+
+        String operatorId = "op-slow-llm";
+        String endpoint = "/ws/operators/" + operatorId + "/calls/" + sessionId + "/audio";
+        service.activateBridge(sessionId, operatorId, endpoint, Instant.now());
+
+        verify(audioPlaybackControlPort, never()).interruptPlayback(sessionId);
+        verify(operatorAudioBridgePort).activateBridge(sessionId, operatorId);
+    }
 }

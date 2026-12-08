@@ -585,6 +585,7 @@ class OperatorWebConsole {
         this.dom.ticketDetails.classList.add('hidden');
         this.dom.ticketPriorityBadge.className = 'badge badge-offline';
         this.dom.ticketPriorityBadge.textContent = 'NO ACTIVE CALL';
+        this.dom.resolutionNotesInput.value = '';
         this.dom.audioBridgeUrl.textContent = 'No bridge assigned';
         this.dom.btnAudioConnect.disabled = true;
         this.renderTranscript([]);

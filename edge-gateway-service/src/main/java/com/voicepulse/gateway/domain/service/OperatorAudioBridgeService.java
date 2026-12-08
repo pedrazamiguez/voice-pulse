@@ -50,7 +50,9 @@ public class OperatorAudioBridgeService implements BridgeOperatorAudioUseCase {
                         .findById(sessionId)
                         .orElseThrow(() -> new CallSessionNotFoundException(sessionId));
 
-        session.markHandoffReady(occurredAt);
+        Instant now = Instant.now();
+        Instant deadlineAnchor = occurredAt.isAfter(now) ? occurredAt : now;
+        session.markHandoffReady(deadlineAnchor);
         sessionRegistry.save(session);
     }
 

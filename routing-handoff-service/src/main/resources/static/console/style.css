@@ -362,7 +362,7 @@ select:focus {
 }
 
 .hidden {
-    display: none;
+    display: none !important;
 }
 
 .ticket-details {
@@ -534,7 +534,7 @@ select:focus {
 }
 
 .completed-detail-panel.hidden {
-    display: none;
+    display: none !important;
 }
 
 .section-subtitle {

@@ -275,11 +275,15 @@ class OutboundAudioStreamingServiceTest {
                 .thenThrow(new IllegalStateException("TTS down"));
         streamingService.streamResponseAsync(
                 callId, "tts-err", now, failOpenCallbacks::incrementAndGet);
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> assertThat(failOpenCallbacks.get()).isEqualTo(2));
 
         // Empty PCM invokes callback fail-open
         when(textToSpeechPort.synthesize(eq(callId), eq("empty"), any())).thenReturn(new byte[0]);
         streamingService.streamResponseAsync(
                 callId, "empty", now, failOpenCallbacks::incrementAndGet);
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> assertThat(failOpenCallbacks.get()).isEqualTo(3));
 
         // Mid-stream cancellation invokes callback fail-open
         when(textToSpeechPort.synthesize(eq(callId), eq("cancel-mid"), any()))

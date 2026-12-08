@@ -297,7 +297,7 @@ public class ConversationOrchestratorService
         }
 
         try {
-            progressTurn(callId, transcript, turnTimestamp);
+            progressTurn(callId, transcript, Instant.now());
         } catch (IllegalConversationStateException ex) {
             log.debug(
                     "Suppressing late STT transcript after concurrent session termination:"
