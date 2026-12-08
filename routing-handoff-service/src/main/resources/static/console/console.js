@@ -28,9 +28,9 @@ class OperatorWebConsole {
         this.audioWs = null;
         this.audioContext = null;
         this.mediaStream = null;
+        this.micSource = null;
         this.workletNode = null;
         this.analyserNode = null;
-        this.silentGainNode = null;
         this.vuAnimId = null;
         this.isAudioConnected = false;
         this.isMuted = false;
@@ -759,6 +759,25 @@ class OperatorWebConsole {
         this.setAudioBadge('CONNECTING');
         this.log(`Connecting operator audio bridge to ${bridgeUrl}...`, 'info');
         try {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) {
+                throw new Error('Web Audio API is not supported in this browser.');
+            }
+            this.audioContext = new AudioContextClass({ latencyHint: 'interactive' });
+            this.audioContext.onstatechange = () => {
+                if (
+                    this.audioContext &&
+                    (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') &&
+                    this.isAudioConnected
+                ) {
+                    this.audioContext.resume().catch(() => {});
+                }
+            };
+            const initialResumePromise =
+                (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted')
+                    ? this.audioContext.resume().catch(() => {})
+                    : Promise.resolve();
+
             this.mediaStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
                     channelCount: 1,
@@ -768,25 +787,40 @@ class OperatorWebConsole {
                 }
             });
 
-            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-            this.audioContext = new AudioContextClass({ latencyHint: 'interactive' });
-            if (this.audioContext.state === 'suspended') {
+            await initialResumePromise;
+            if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
                 await this.audioContext.resume();
             }
 
             await this.audioContext.audioWorklet.addModule('audio-processor.worklet.js');
 
-            const micSource = this.audioContext.createMediaStreamSource(this.mediaStream);
-            this.workletNode = new AudioWorkletNode(this.audioContext, 'linear-pcm16-downsampler-processor');
-            this.silentGainNode = this.audioContext.createGain();
-            this.silentGainNode.gain.value = 0.0;
-            this.workletNode.connect(this.silentGainNode);
-            this.silentGainNode.connect(this.audioContext.destination);
+            this.micSource = this.audioContext.createMediaStreamSource(this.mediaStream);
+            this.workletNode = new AudioWorkletNode(
+                this.audioContext,
+                'linear-pcm16-downsampler-processor',
+                {
+                    numberOfInputs: 1,
+                    numberOfOutputs: 1,
+                    outputChannelCount: [1]
+                }
+            );
+            this.workletNode.onprocessorerror = (event) => {
+                const details = (event && event.message) ? event.message : 'AudioWorklet processor error';
+                this.log(`AudioWorklet processor error: ${details}`, 'error');
+            };
+            this.workletNode.port.onmessage = (event) => {
+                if (event.data && event.data.type === 'pcm' && this.isAudioConnected && this.audioWs && this.audioWs.readyState === WebSocket.OPEN) {
+                    this.audioWs.send(event.data.buffer);
+                    this.audioPacketsSent++;
+                    this.dom.metricAudioSent.textContent = `${this.audioPacketsSent} pkts`;
+                }
+            };
 
             this.analyserNode = this.audioContext.createAnalyser();
             this.analyserNode.fftSize = 256;
-            micSource.connect(this.workletNode);
-            micSource.connect(this.analyserNode);
+            this.micSource.connect(this.workletNode);
+            this.workletNode.connect(this.audioContext.destination);
+            this.micSource.connect(this.analyserNode);
 
             this.audioWs = new WebSocket(bridgeUrl);
             this.audioWs.binaryType = 'arraybuffer';
@@ -814,14 +848,6 @@ class OperatorWebConsole {
             this.audioWs.onclose = () => {
                 this.cleanupAudio();
             };
-
-            this.workletNode.port.onmessage = (event) => {
-                if (event.data && event.data.type === 'pcm' && this.isAudioConnected && this.audioWs && this.audioWs.readyState === WebSocket.OPEN) {
-                    this.audioWs.send(event.data.buffer);
-                    this.audioPacketsSent++;
-                    this.dom.metricAudioSent.textContent = `${this.audioPacketsSent} pkts`;
-                }
-            };
         } catch (err) {
             this.log(`Failed to start audio bridge: ${err.message}`, 'error');
             this.cleanupAudio();
@@ -834,6 +860,9 @@ class OperatorWebConsole {
 
         if (!this.audioContext || this.audioContext.state === 'closed') {
             return;
+        }
+        if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
+            this.audioContext.resume().catch(() => {});
         }
         const int16Array = new Int16Array(arrayBuffer);
         const float32Array = new Float32Array(int16Array.length);
@@ -914,17 +943,19 @@ class OperatorWebConsole {
             cancelAnimationFrame(this.vuAnimId);
             this.vuAnimId = null;
         }
-        if (this.silentGainNode) {
+        if (this.micSource) {
             try {
-                this.silentGainNode.disconnect();
+                this.micSource.disconnect();
             } catch (ignored) {}
-            this.silentGainNode = null;
+            this.micSource = null;
         }
         if (this.mediaStream) {
             this.mediaStream.getTracks().forEach((track) => track.stop());
             this.mediaStream = null;
         }
         if (this.workletNode) {
+            this.workletNode.onprocessorerror = null;
+            this.workletNode.port.onmessage = null;
             this.workletNode.disconnect();
             this.workletNode = null;
         }

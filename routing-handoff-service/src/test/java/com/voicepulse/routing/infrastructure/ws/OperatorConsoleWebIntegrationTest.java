@@ -146,7 +146,13 @@ class OperatorConsoleWebIntegrationTest {
                         js ->
                                 assertThat(js)
                                         .contains("/ws/operators/")
-                                        .contains("/api/operators/tickets/recent"));
+                                        .contains("/api/operators/tickets/recent")
+                                        .contains("onprocessorerror")
+                                        .contains("interrupted")
+                                        .contains("numberOfOutputs")
+                                        .contains(
+                                                "this.workletNode.connect(this.audioContext.destination)")
+                                        .doesNotContain("silentGainNode"));
 
         webTestClient
                 .get()
@@ -157,7 +163,9 @@ class OperatorConsoleWebIntegrationTest {
                 .expectBody(String.class)
                 .value(
                         worklet ->
-                                assertThat(worklet).contains("linear-pcm16-downsampler-processor"));
+                                assertThat(worklet)
+                                        .contains("linear-pcm16-downsampler-processor")
+                                        .contains(".fill(0)"));
 
         webTestClient
                 .get()

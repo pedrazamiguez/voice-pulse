@@ -7,6 +7,7 @@ import com.voicepulse.conversation.application.audio.OutboundPlaybackRegistry;
 import com.voicepulse.conversation.application.dialog.ConversationResponseGenerator;
 import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.application.dialog.MockLlmConversationProcessor;
+import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.application.service.ConversationOrchestratorService;
@@ -16,6 +17,7 @@ import com.voicepulse.conversation.domain.ports.outbound.ConversationDialogProce
 import com.voicepulse.conversation.domain.ports.outbound.SpeechToTextPort;
 import com.voicepulse.conversation.domain.ports.outbound.TextToSpeechPort;
 import com.voicepulse.conversation.domain.service.SkillGroupRoutingPolicy;
+import com.voicepulse.conversation.domain.vad.BargeInGateConfig;
 import com.voicepulse.conversation.infrastructure.ai.LiveLlmConversationProcessor;
 import com.voicepulse.conversation.infrastructure.ai.LlmPromptBuilder;
 import com.voicepulse.conversation.infrastructure.ai.LlmToolCallDispatcher;
@@ -62,6 +64,7 @@ class ConversationApplicationConfigurationTest {
                             TtsClientConfiguration.class,
                             ConversationSessionRegistry.class,
                             SpeechUtteranceBufferRegistry.class,
+                            BargeInGateRegistry.class,
                             OutboundPlaybackRegistry.class,
                             OutboundAudioStreamingService.class,
                             ConversationResponseGenerator.class,
@@ -136,6 +139,9 @@ class ConversationApplicationConfigurationTest {
         contextRunner.run(
                 context -> {
                     assertThat(context).hasSingleBean(ConversationSessionRegistry.class);
+                    assertThat(context).hasSingleBean(BargeInGateProperties.class);
+                    assertThat(context).hasSingleBean(BargeInGateConfig.class);
+                    assertThat(context).hasSingleBean(BargeInGateRegistry.class);
                     assertThat(context).hasSingleBean(ConversationResponseGenerator.class);
                     assertThat(context).hasSingleBean(DisruptionTriageCoordinator.class);
                     assertThat(context).hasSingleBean(MockLlmConversationProcessor.class);

@@ -127,7 +127,13 @@ class SoftphoneWebConfigurationTest {
                                         .contains("BOT_TRANSCRIPT")
                                         .contains("USER_TRANSCRIPT")
                                         .contains("HANDOFF_CONNECTED")
-                                        .contains("HANDOFF_COMPLETED"));
+                                        .contains("HANDOFF_COMPLETED")
+                                        .contains("onprocessorerror")
+                                        .contains("interrupted")
+                                        .contains("numberOfOutputs")
+                                        .contains(
+                                                "this.workletNode.connect(this.audioContext.destination)")
+                                        .doesNotContain("silentGainNode"));
     }
 
     @Test
@@ -142,6 +148,10 @@ class SoftphoneWebConfigurationTest {
                 .expectHeader()
                 .contentTypeCompatibleWith(MediaType.valueOf("text/javascript"))
                 .expectBody(String.class)
-                .value(body -> assertThat(body).contains("LinearPcm16DownsamplerProcessor"));
+                .value(
+                        body ->
+                                assertThat(body)
+                                        .contains("LinearPcm16DownsamplerProcessor")
+                                        .contains(".fill(0)"));
     }
 }

@@ -120,14 +120,17 @@ services:
       - "8000:8000"
     environment:
       LOG_LEVEL: info
+      PRELOAD_MODELS: '["${STT_MODEL:-Systran/faster-whisper-small}"]'
+      STT_MODEL_TTL: "${STT_WHISPER_TTL:--1}"
+      WHISPER__TTL: "${STT_WHISPER_TTL:--1}"
     volumes:
       - stt_hf_cache:/home/ubuntu/.cache/huggingface/hub
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 10s
       timeout: 5s
-      retries: 12
-      start_period: 20s
+      retries: 18
+      start_period: 60s
     networks:
       - voicepulse-net
 
@@ -256,7 +259,7 @@ services:
       STT_MODEL: "${STT_MODEL:-Systran/faster-whisper-small}"
       STT_LANGUAGE: "${STT_LANGUAGE:-en}"
       STT_API_KEY: "${STT_API_KEY:-}"
-      STT_TIMEOUT: "${STT_TIMEOUT:-15s}"
+      STT_TIMEOUT: "${STT_TIMEOUT:-30s}"
       TTS_MODE: "${TTS_MODE:-live}"
       TTS_ENDPOINT_URL: "${TTS_ENDPOINT_URL:-http://tts-kokoro:8880/v1/audio/speech}"
       TTS_MODEL: "${TTS_MODEL:-kokoro}"

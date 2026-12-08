@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
+import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.domain.event.CallStateTransitioned;
@@ -29,6 +30,7 @@ import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluationResult;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluator;
+import com.voicepulse.conversation.domain.vad.BargeInGateConfig;
 import com.voicepulse.conversation.domain.vad.SpeechUtteranceBufferConfig;
 import com.voicepulse.conversation.domain.vad.SyntheticAudioTestFactory;
 import com.voicepulse.conversation.domain.vad.TrailingSilenceEvaluator;
@@ -84,6 +86,7 @@ class ConversationOrchestratorServiceTest {
 
     private ConversationSessionRegistry sessionRegistry;
     private SpeechUtteranceBufferRegistry utteranceBufferRegistry;
+    private BargeInGateRegistry bargeInGateRegistry;
     private ExecutorService sttVirtualThreadExecutor;
     private ConversationOrchestratorService service;
     private CallId callId;
@@ -94,6 +97,7 @@ class ConversationOrchestratorServiceTest {
         sessionRegistry = new ConversationSessionRegistry();
         utteranceBufferRegistry =
                 new SpeechUtteranceBufferRegistry(SpeechUtteranceBufferConfig.defaultConfig());
+        bargeInGateRegistry = new BargeInGateRegistry(BargeInGateConfig.defaultConfig());
         sttVirtualThreadExecutor = Executors.newVirtualThreadPerTaskExecutor();
         lenient()
                 .when(speechToTextPort.transcribe(any(), any(), any()))
@@ -102,6 +106,7 @@ class ConversationOrchestratorServiceTest {
                 new ConversationOrchestratorService(
                         sessionRegistry,
                         utteranceBufferRegistry,
+                        bargeInGateRegistry,
                         dialogProcessor,
                         bargeInEvaluator,
                         callControlDispatcher,
@@ -275,24 +280,26 @@ class ConversationOrchestratorServiceTest {
 
     @Test
     @DisplayName(
-            "processAudioChunk detects barge-in during bot turn and dispatches BargeInInterrupt")
+            "processAudioChunk detects sustained barge-in after greeting grace period and"
+                    + " dispatches BargeInInterrupt")
     void processAudioChunk_botSpeakingAndSpeechDetected_dispatchesInterrupt() {
         ConversationSession session = service.startConversation(callId, now);
         assertThat(session.turnPhase()).isEqualTo(TurnPhase.BOT_SPEAKING);
 
         byte[] pcmData = new byte[640];
-        AudioChunk chunk =
-                new AudioChunk(
-                        CallSessionId.fromCallId(callId),
-                        10L,
-                        now,
-                        pcmData,
-                        AudioFormat.PCM_16KHZ_MONO);
-
         when(bargeInEvaluator.evaluate(any(byte[].class), eq(true)))
                 .thenReturn(BargeInEvaluationResult.triggered(2500.0, 0.95));
 
-        service.processAudioChunk(chunk);
+        Instant afterGrace = now.plusMillis(2500);
+        for (long i = 0; i < 5; i++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            CallSessionId.fromCallId(callId),
+                            10L + i,
+                            afterGrace.plusMillis(i * 20),
+                            pcmData,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
 
         assertThat(session.turnPhase()).isEqualTo(TurnPhase.LISTENING);
         InOrder inOrder = Mockito.inOrder(outboundAudioStreamingService, callControlDispatcher);
@@ -300,7 +307,109 @@ class ConversationOrchestratorServiceTest {
         inOrder.verify(callControlDispatcher).dispatch(interruptCaptor.capture());
         BargeInInterrupt interrupt = interruptCaptor.getValue();
         assertThat(interrupt.callId()).isEqualTo(callId);
-        assertThat(interrupt.sequenceNumber()).isEqualTo(10L);
+        assertThat(interrupt.sequenceNumber()).isEqualTo(14L);
+    }
+
+    @Test
+    @DisplayName(
+            "processAudioChunk suppresses early-greeting transients without cancelling playback or"
+                    + " polluting SpeechUtteranceBuffer")
+    void processAudioChunk_earlyGreetingTransients_suppressesBargeInAndUtteranceBuffering() {
+        ConversationSession session = service.startConversation(callId, now);
+        assertThat(session.state()).isInstanceOf(CallSessionState.Greeting.class);
+        assertThat(session.turnPhase()).isEqualTo(TurnPhase.BOT_SPEAKING);
+
+        byte[] speechFrame = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 1000);
+        byte[] silenceFrame = SyntheticAudioTestFactory.generateSilenceFrame();
+        when(bargeInEvaluator.evaluate(any(byte[].class), eq(true)))
+                .thenReturn(BargeInEvaluationResult.triggered(700.0, 0.8))
+                .thenReturn(BargeInEvaluationResult.triggered(700.0, 0.8))
+                .thenReturn(BargeInEvaluationResult.triggered(700.0, 0.8))
+                .thenReturn(BargeInEvaluationResult.triggered(700.0, 0.8))
+                .thenReturn(BargeInEvaluationResult.triggered(700.0, 0.8))
+                .thenReturn(BargeInEvaluationResult.triggered(700.0, 0.8))
+                .thenReturn(BargeInEvaluationResult.none(0.0, 0.0));
+
+        for (long i = 0; i < 6; i++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            CallSessionId.fromCallId(callId),
+                            i,
+                            now.plusMillis(700L + i * 20L),
+                            speechFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+        for (long i = 6; i < 31; i++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            CallSessionId.fromCallId(callId),
+                            i,
+                            now.plusMillis(700L + i * 20L),
+                            silenceFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+
+        assertThat(session.state()).isInstanceOf(CallSessionState.Greeting.class);
+        assertThat(session.turnPhase()).isEqualTo(TurnPhase.BOT_SPEAKING);
+        assertThat(utteranceBufferRegistry.activeBufferCount()).isZero();
+        verify(outboundAudioStreamingService, never()).cancelPlayback(any());
+        verify(callControlDispatcher, never()).dispatch(any());
+        verify(speechToTextPort, never()).transcribe(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "processAudioChunk suppresses transient noise during non-greeting BOT_SPEAKING turn and"
+                    + " confirms sustained 5-frame barge-in")
+    void processAudioChunk_nonGreetingBotSpeaking_suppressesTransientAndConfirmsSustainedBargeIn() {
+        ConversationSession session = service.startConversation(callId, now);
+        session.promptPassengerDetails(1);
+        session.startBotTurn(now.plusSeconds(3));
+        byte[] pcmData = new byte[640];
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+
+        when(bargeInEvaluator.evaluate(any(byte[].class), eq(true)))
+                .thenReturn(
+                        BargeInEvaluationResult.triggered(1200.0, 0.9),
+                        BargeInEvaluationResult.triggered(1200.0, 0.9),
+                        BargeInEvaluationResult.none(10.0, 0.0),
+                        BargeInEvaluationResult.triggered(1500.0, 0.95),
+                        BargeInEvaluationResult.triggered(1500.0, 0.95),
+                        BargeInEvaluationResult.triggered(1500.0, 0.95),
+                        BargeInEvaluationResult.triggered(1500.0, 0.95),
+                        BargeInEvaluationResult.triggered(1500.0, 0.95));
+
+        Instant t = now.plusSeconds(3);
+        for (long seq = 0; seq < 3; seq++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            t.plusMillis(seq * 20L),
+                            pcmData,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+
+        assertThat(session.turnPhase()).isEqualTo(TurnPhase.BOT_SPEAKING);
+        assertThat(utteranceBufferRegistry.activeBufferCount()).isZero();
+        verify(outboundAudioStreamingService, never()).cancelPlayback(any());
+        verify(callControlDispatcher, never()).dispatch(any());
+
+        for (long seq = 3; seq < 8; seq++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            t.plusMillis(seq * 20L),
+                            pcmData,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
+
+        assertThat(session.turnPhase()).isEqualTo(TurnPhase.LISTENING);
+        verify(outboundAudioStreamingService).cancelPlayback(callId);
+        verify(callControlDispatcher).dispatch(interruptCaptor.capture());
+        assertThat(interruptCaptor.getValue().sequenceNumber()).isEqualTo(7L);
+        assertThat(bargeInGateRegistry.consecutiveSpeechFrames(callId)).isZero();
     }
 
     @Test
@@ -456,30 +565,32 @@ class ConversationOrchestratorServiceTest {
         }
         assertThat(utteranceBufferRegistry.activeBufferCount()).isEqualTo(1);
 
-        // Bot starts speaking and caller barges in
+        // Bot starts speaking and caller barges in with 5 consecutive speech frames
         session.startBotTurn(now.plusMillis(100));
         when(bargeInEvaluator.evaluate(any(byte[].class), eq(true)))
                 .thenReturn(BargeInEvaluationResult.triggered(3000.0, 0.95));
 
-        service.processAudioChunk(
-                new AudioChunk(
-                        sessionId,
-                        3L,
-                        now.plusMillis(120),
-                        speechFrame,
-                        AudioFormat.PCM_16KHZ_MONO));
+        for (long seq = 3; seq < 8; seq++) {
+            service.processAudioChunk(
+                    new AudioChunk(
+                            sessionId,
+                            seq,
+                            now.plusMillis(120 + (seq - 3) * 20),
+                            speechFrame,
+                            AudioFormat.PCM_16KHZ_MONO));
+        }
 
         assertThat(utteranceBufferRegistry.drainUtterance(callId)).isEmpty();
         assertThat(sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId).isTurnComplete())
                 .isFalse();
 
         // Trailing silence alone after barge-in must not emit stale pre-barge-in audio
-        for (long seq = 4; seq < 29; seq++) {
+        for (long seq = 8; seq < 33; seq++) {
             service.processAudioChunk(
                     new AudioChunk(
                             sessionId,
                             seq,
-                            now.plusMillis(120 + seq * 20),
+                            now.plusMillis(220 + (seq - 8) * 20),
                             silenceFrame,
                             AudioFormat.PCM_16KHZ_MONO));
         }
@@ -617,6 +728,7 @@ class ConversationOrchestratorServiceTest {
 
         assertThat(service.findSession(callId)).isEmpty();
         assertThat(sessionRegistry.activeSessionCount()).isZero();
+        assertThat(bargeInGateRegistry.activeGateCount()).isZero();
         verify(outboundAudioStreamingService).evictCall(callId);
         verify(statePublisher, times(2)).publishStateTransition(transitionCaptor.capture());
         CallStateTransitioned lastTransition = transitionCaptor.getValue();

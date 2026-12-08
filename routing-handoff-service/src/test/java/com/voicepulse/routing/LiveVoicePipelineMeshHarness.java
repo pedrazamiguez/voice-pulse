@@ -303,6 +303,9 @@ final class LiveVoicePipelineMeshHarness implements AutoCloseable {
                                 "--voicepulse.conversation.ai.mock.min-latency=0ms",
                                 "--voicepulse.conversation.ai.mock.max-latency=0ms",
                                 "--voicepulse.conversation.ai.mock.trigger-on-vad-turn-boundary=false",
+                                "--voicepulse.conversation.barge-in.greeting-grace-period=0ms",
+                                "--voicepulse.conversation.barge-in.min-consecutive-speech-frames=5",
+                                "--voicepulse.conversation.barge-in.min-energy-threshold=500.0",
                                 "--voicepulse.conversation.stt.mode=live",
                                 "--voicepulse.conversation.stt.endpoint-url="
                                         + aiBaseUrl
