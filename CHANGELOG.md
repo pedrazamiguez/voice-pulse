@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- fix(infra): auto-pull Whisper STT model on demo startup for local and hybrid modes ([#228](https://github.com/pedrazamiguez/voice-pulse/issues/228))
+
 ## [1.0.0] - 2026-12-07
 ### Added
 - feat(infra): add optional observability profile to docker-compose.demo.yml ([#211](https://github.com/pedrazamiguez/voice-pulse/issues/211))
