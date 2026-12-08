@@ -1,6 +1,7 @@
 package com.voicepulse.conversation.application.service;
 
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
+import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.domain.event.BargeInDetected;
@@ -59,6 +60,7 @@ public class ConversationOrchestratorService
 
     private final @NonNull ConversationSessionRegistry sessionRegistry;
     private final @NonNull SpeechUtteranceBufferRegistry utteranceBufferRegistry;
+    private final @NonNull BargeInGateRegistry bargeInGateRegistry;
     private final @NonNull ConversationDialogProcessorPort dialogProcessor;
     private final @NonNull BargeInEvaluator bargeInEvaluator;
     private final @NonNull CallControlDispatcherPort callControlDispatcher;
@@ -88,6 +90,7 @@ public class ConversationOrchestratorService
 
         drainAndPublishEvents(session);
         if (greetedNow) {
+            bargeInGateRegistry.reset(callId);
             outboundAudioStreamingService.streamResponseAsync(
                     callId, INITIAL_GREETING_PROMPT, connectedAt);
         }
@@ -126,6 +129,7 @@ public class ConversationOrchestratorService
                         && !(resultingState instanceof CallSessionState.Transferred)
                         && !(resultingState instanceof CallSessionState.Terminated);
         if (shouldStreamBotSpeech) {
+            bargeInGateRegistry.reset(callId);
             session.startBotTurn(timestamp);
         }
 
@@ -146,6 +150,7 @@ public class ConversationOrchestratorService
         outboundAudioStreamingService.evictCall(callId);
         Optional<ConversationSession> existing = sessionRegistry.find(callId);
         if (existing.isEmpty()) {
+            bargeInGateRegistry.remove(callId);
             utteranceBufferRegistry.remove(callId);
             log.debug(
                     "Ignoring terminateConversation for unknown or already evicted callId={}",
@@ -157,6 +162,7 @@ public class ConversationOrchestratorService
         session.terminate(reason, terminatedAt);
         drainAndPublishEvents(session);
         sessionRegistry.remove(callId);
+        bargeInGateRegistry.remove(callId);
         utteranceBufferRegistry.remove(callId);
         log.info(
                 "Terminated and evicted conversation session: callId={}, reason={}",
@@ -178,6 +184,7 @@ public class ConversationOrchestratorService
         ConversationSession session = sessionRegistry.getOrCreate(callId, chunk.timestamp());
 
         if (session.isTerminated()) {
+            bargeInGateRegistry.remove(callId);
             utteranceBufferRegistry.remove(callId);
             return;
         }
@@ -186,7 +193,8 @@ public class ConversationOrchestratorService
         if (session.turnPhase() == TurnPhase.BOT_SPEAKING) {
             BargeInEvaluationResult bargeInResult =
                     bargeInEvaluator.evaluate(chunk.pcmData(), true);
-            if (bargeInResult.bargeInDetected()) {
+            if (bargeInGateRegistry.evaluate(
+                    callId, bargeInResult, session.state(), chunk.timestamp())) {
                 log.info(
                         "Caller barge-in detected during bot turn: callId={}, seq={}, rms={}",
                         callId,
@@ -195,13 +203,14 @@ public class ConversationOrchestratorService
 
                 outboundAudioStreamingService.cancelPlayback(callId);
                 session.recordBargeIn(chunk.timestamp());
+                bargeInGateRegistry.reset(callId);
                 utteranceBufferRegistry.clear(callId);
                 sessionRegistry.getOrCreateTrailingSilenceEvaluator(callId).reset();
                 callControlDispatcher.dispatch(
                         new BargeInInterrupt(callId, chunk.sequenceNumber(), chunk.timestamp()));
                 drainAndPublishEvents(session);
-                return;
             }
+            return;
         }
 
         // 2. Continuous VAD analysis, utterance buffering, & turn boundary detection

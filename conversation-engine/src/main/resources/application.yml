@@ -82,6 +82,10 @@ voicepulse:
         min-latency: ${AI_MOCK_MIN_LATENCY:0ms}
         max-latency: ${AI_MOCK_MAX_LATENCY:0ms}
         trigger-on-vad-turn-boundary: ${AI_MOCK_TRIGGER_ON_VAD_TURN:false}
+    barge-in:
+      greeting-grace-period: ${BARGE_IN_GREETING_GRACE_PERIOD:2500ms}
+      min-consecutive-speech-frames: ${BARGE_IN_MIN_CONSECUTIVE_SPEECH_FRAMES:5}
+      min-energy-threshold: ${BARGE_IN_MIN_ENERGY_THRESHOLD:500.0}
     stt:
       mode: ${STT_MODE:mock}
       endpoint-url: ${STT_ENDPOINT_URL:http://localhost:8000/v1/audio/transcriptions}

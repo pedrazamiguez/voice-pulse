@@ -53,6 +53,8 @@ import org.springframework.test.annotation.DirtiesContext;
             "voicepulse.conversation.kafka.control-consumer.concurrency=1",
             "voicepulse.conversation.kafka.consumer-group=conversation-tracing-it-group",
             "voicepulse.conversation.ai.mode=mock",
+            "voicepulse.conversation.barge-in.greeting-grace-period=0ms",
+            "voicepulse.conversation.barge-in.min-consecutive-speech-frames=1",
             "management.tracing.sampling.probability=1.0",
             "management.otlp.tracing.export.enabled=false"
         })

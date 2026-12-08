@@ -17,6 +17,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.voicepulse.conversation.ConversationEngineApplication;
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.dialog.ConversationResponseGenerator;
+import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.application.service.ConversationOrchestratorService;
@@ -174,6 +175,7 @@ class EndToEndMcpTriageIntegrationTest {
     private final ProgressConversationUseCase progressConversationUseCase;
     private final ConversationSessionRegistry sessionRegistry;
     private final SpeechUtteranceBufferRegistry utteranceBufferRegistry;
+    private final BargeInGateRegistry bargeInGateRegistry;
     private final KafkaListenerEndpointRegistry listenerRegistry;
     private final CustomerLookupPort customerLookupPort;
     private final DisruptionTicketPort disruptionTicketPort;
@@ -197,6 +199,7 @@ class EndToEndMcpTriageIntegrationTest {
             @Autowired ProgressConversationUseCase progressConversationUseCase,
             @Autowired ConversationSessionRegistry sessionRegistry,
             @Autowired SpeechUtteranceBufferRegistry utteranceBufferRegistry,
+            @Autowired BargeInGateRegistry bargeInGateRegistry,
             @Autowired KafkaListenerEndpointRegistry listenerRegistry,
             @Autowired CustomerLookupPort customerLookupPort,
             @Autowired DisruptionTicketPort disruptionTicketPort,
@@ -217,6 +220,7 @@ class EndToEndMcpTriageIntegrationTest {
         this.progressConversationUseCase = progressConversationUseCase;
         this.sessionRegistry = sessionRegistry;
         this.utteranceBufferRegistry = utteranceBufferRegistry;
+        this.bargeInGateRegistry = bargeInGateRegistry;
         this.listenerRegistry = listenerRegistry;
         this.customerLookupPort = customerLookupPort;
         this.disruptionTicketPort = disruptionTicketPort;
@@ -543,6 +547,7 @@ class EndToEndMcpTriageIntegrationTest {
                 new ConversationOrchestratorService(
                         sessionRegistry,
                         utteranceBufferRegistry,
+                        bargeInGateRegistry,
                         liveProcessor,
                         bargeInEvaluator,
                         callControlDispatcher,

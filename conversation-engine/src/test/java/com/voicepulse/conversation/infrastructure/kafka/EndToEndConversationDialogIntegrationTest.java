@@ -353,10 +353,13 @@ class EndToEndConversationDialogIntegrationTest {
         assertThat(session.lastTurnLatencyNanos()).isLessThan(MAX_TURN_LATENCY_NANOS);
         assertThat(session.turnPhase()).isEqualTo(TurnPhase.BOT_SPEAKING);
 
-        // 4. Mid-stream barge-in: caller interrupts active bot playback with high-energy speech
-        long bargeInSeq = seq++;
+        // 4. Mid-stream barge-in: caller interrupts active bot playback with sustained speech
         byte[] bargeInFrame = SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 14000);
-        audioPublisher.publishAudioFrame(callId, bargeInSeq, bargeInFrame);
+        long bargeInSeq = seq;
+        for (int i = 0; i < 5; i++) {
+            bargeInSeq = seq++;
+            audioPublisher.publishAudioFrame(callId, bargeInSeq, bargeInFrame);
+        }
 
         await().atMost(Duration.ofSeconds(15))
                 .untilAsserted(
@@ -474,11 +477,11 @@ class EndToEndConversationDialogIntegrationTest {
         assertThat(session.state()).isInstanceOf(CallSessionState.Greeting.class);
         assertThat(session.turnPhase()).isEqualTo(TurnPhase.BOT_SPEAKING);
 
-        long greetingBargeInSeq = seq++;
-        audioPublisher.publishAudioFrame(
-                callId,
-                greetingBargeInSeq,
-                SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 14000));
+        byte[] greetingBargeInFrame =
+                SyntheticAudioTestFactory.generateSpeechBurstFrame((short) 14000);
+        for (int i = 0; i < 5; i++) {
+            audioPublisher.publishAudioFrame(callId, seq++, greetingBargeInFrame);
+        }
 
         await().atMost(Duration.ofSeconds(15))
                 .untilAsserted(

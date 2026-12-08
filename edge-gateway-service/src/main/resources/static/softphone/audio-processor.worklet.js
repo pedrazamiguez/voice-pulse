@@ -27,6 +27,15 @@ class LinearPcm16DownsamplerProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs, outputs, parameters) {
+        // Explicitly zero-fill output channels so direct connection to destination
+        // guarantees digital silence (zero mic loopback) without Chrome silence-culling.
+        const output = outputs[0];
+        if (output) {
+            for (let ch = 0; ch < output.length; ch++) {
+                output[ch].fill(0);
+            }
+        }
+
         const input = inputs[0];
         if (!input || !input[0] || input[0].length === 0) {
             return true;

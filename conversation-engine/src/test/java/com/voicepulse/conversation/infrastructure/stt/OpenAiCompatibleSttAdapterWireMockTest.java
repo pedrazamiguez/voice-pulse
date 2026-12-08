@@ -18,6 +18,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.audio.OutboundPlaybackRegistry;
+import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
 import com.voicepulse.conversation.application.service.ConversationOrchestratorService;
@@ -30,6 +31,7 @@ import com.voicepulse.conversation.domain.ports.outbound.SyntheticInferenceDelay
 import com.voicepulse.conversation.domain.statemachine.CallSessionState;
 import com.voicepulse.conversation.domain.statemachine.ConversationSession;
 import com.voicepulse.conversation.domain.vad.BargeInEvaluator;
+import com.voicepulse.conversation.domain.vad.BargeInGateConfig;
 import com.voicepulse.conversation.domain.vad.SpeechUtteranceBufferConfig;
 import com.voicepulse.conversation.domain.vad.SyntheticAudioTestFactory;
 import com.voicepulse.conversation.infrastructure.fallback.NoOpOutboundAudioPublisherPort;
@@ -217,6 +219,8 @@ class OpenAiCompatibleSttAdapterWireMockTest {
         ConversationSessionRegistry sessionRegistry = new ConversationSessionRegistry();
         SpeechUtteranceBufferRegistry bufferRegistry =
                 new SpeechUtteranceBufferRegistry(SpeechUtteranceBufferConfig.defaultConfig());
+        BargeInGateRegistry bargeInGateRegistry =
+                new BargeInGateRegistry(BargeInGateConfig.defaultConfig());
 
         OutboundAudioStreamingService outboundAudioStreamingService =
                 new OutboundAudioStreamingService(
@@ -230,6 +234,7 @@ class OpenAiCompatibleSttAdapterWireMockTest {
                 new ConversationOrchestratorService(
                         sessionRegistry,
                         bufferRegistry,
+                        bargeInGateRegistry,
                         dialogProcessor,
                         bargeInEvaluator,
                         callControlDispatcher,
