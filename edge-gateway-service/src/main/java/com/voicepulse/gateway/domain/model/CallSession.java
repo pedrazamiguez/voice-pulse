@@ -4,6 +4,7 @@ import com.voicepulse.gateway.domain.exception.IllegalSessionStateException;
 import com.voicepulse.gateway.domain.exception.InvalidAudioFrameException;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallSessionId;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -16,12 +17,18 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public class CallSession {
 
+    private static final Duration CLOSING_AUDIO_ALLOWANCE = Duration.ofSeconds(15);
+
     private final ReentrantLock lock = new ReentrantLock();
     private final CallSessionId id;
     private final Instant createdAt;
     private CallSessionState state;
     private long lastSequenceNumber;
     private Instant lastActivityAt;
+    private ClosingHandoffTurnState closingHandoffTurnState = new ClosingHandoffTurnState.None();
+    private long highestObservedBotTurnId;
+    private long lastClosedBotTurnId;
+    private Instant closingAudioPreserveUntil;
 
     private CallSession(CallSessionId id, Instant connectedAt) {
         this.id = Objects.requireNonNull(id, "sessionId cannot be null");
@@ -176,6 +183,139 @@ public class CallSession {
     }
 
     /**
+     * Marks the session as awaiting its closing {@code HandoffReady} bot TTS turn.
+     *
+     * @param occurredAt timestamp when {@code CALL_STATE: HANDOFF_READY} was observed
+     */
+    public void markHandoffReady(Instant occurredAt) {
+        lock.lock();
+        try {
+            Objects.requireNonNull(occurredAt, "occurredAt cannot be null");
+            if (this.state instanceof CallSessionState.Disconnected) {
+                return;
+            }
+            if (this.closingHandoffTurnState instanceof ClosingHandoffTurnState.None) {
+                this.closingHandoffTurnState =
+                        new ClosingHandoffTurnState.AwaitingClosingAudio(
+                                this.highestObservedBotTurnId,
+                                occurredAt.plus(CLOSING_AUDIO_ALLOWANCE));
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Evaluates whether an outbound bot audio envelope may be delivered to the caller and advances
+     * closing-handoff tracking state atomically.
+     *
+     * @param turnId bot speech turn identifier
+     * @param isFinalChunk whether this is the final chunk of {@code turnId}
+     * @param hasPcmPayload whether the chunk carries non-empty PCM audio
+     * @param now evaluation timestamp
+     * @return {@code true} if delivery is permitted
+     */
+    public boolean canDeliverBotAudio(
+            long turnId, boolean isFinalChunk, boolean hasPcmPayload, Instant now) {
+        lock.lock();
+        try {
+            if (turnId < 0L) {
+                throw new IllegalArgumentException("turnId cannot be negative: " + turnId);
+            }
+            Objects.requireNonNull(now, "now cannot be null");
+
+            if (this.state instanceof CallSessionState.Disconnected) {
+                return false;
+            }
+
+            if (!(this.state instanceof CallSessionState.Bridged)) {
+                recordObservedTurn(turnId, isFinalChunk);
+                advanceClosingOnActiveSession(turnId, isFinalChunk, hasPcmPayload, now);
+                return true;
+            }
+
+            return evaluateBridgedClosingAudio(turnId, isFinalChunk, hasPcmPayload, now);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Returns whether bridge activation should suppress flushing/interrupting caller playback so an
+     * in-flight or just-scheduled closing {@code HandoffReady} announcement plays completely.
+     *
+     * @param now bridge activation timestamp
+     * @return {@code true} if closing bot audio playback must be preserved
+     */
+    public boolean shouldPreserveClosingBotAudioOnBridge(Instant now) {
+        lock.lock();
+        try {
+            Objects.requireNonNull(now, "now cannot be null");
+            return switch (this.closingHandoffTurnState) {
+                case ClosingHandoffTurnState.None ignored -> false;
+                case ClosingHandoffTurnState.AwaitingClosingAudio awaiting ->
+                        !expireClosingIfPastDeadline(awaiting.expiresAt(), now);
+                case ClosingHandoffTurnState.StreamingClosingAudio streaming ->
+                        !expireClosingIfPastDeadline(streaming.expiresAt(), now);
+                case ClosingHandoffTurnState.Completed ignored ->
+                        this.closingAudioPreserveUntil != null
+                                && !now.isAfter(this.closingAudioPreserveUntil);
+            };
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Cancels any pending or active closing {@code HandoffReady} playback upon caller barge-in.
+     *
+     * @return {@code true} if an active or pending closing handoff turn was cancelled
+     */
+    public boolean cancelClosingHandoffOnBargeIn() {
+        lock.lock();
+        try {
+            if (this.state instanceof CallSessionState.Disconnected) {
+                return false;
+            }
+            if (this.closingHandoffTurnState instanceof ClosingHandoffTurnState.AwaitingClosingAudio
+                    || this.closingHandoffTurnState
+                            instanceof ClosingHandoffTurnState.StreamingClosingAudio) {
+                this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
+                this.closingAudioPreserveUntil = null;
+                return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Terminates any remaining closing-audio allowance once live operator speech begins.
+     *
+     * @return {@code true} if a pending, active, or preserved closing window was terminated
+     */
+    public boolean completeClosingHandoffAudioOnOperatorSpeech() {
+        lock.lock();
+        try {
+            boolean hadActiveWindow =
+                    this.closingHandoffTurnState
+                                    instanceof ClosingHandoffTurnState.AwaitingClosingAudio
+                            || this.closingHandoffTurnState
+                                    instanceof ClosingHandoffTurnState.StreamingClosingAudio
+                            || this.closingAudioPreserveUntil != null;
+            if (!hadActiveWindow) {
+                return false;
+            }
+            this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
+            this.closingAudioPreserveUntil = null;
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Terminates the call session with the given reason.
      *
      * @param reason reason for disconnection
@@ -193,6 +333,8 @@ public class CallSession {
 
             this.lastActivityAt = disconnectedAt;
             this.state = new CallSessionState.Disconnected(disconnectedAt, reason);
+            this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
+            this.closingAudioPreserveUntil = null;
         } finally {
             lock.unlock();
         }
@@ -231,5 +373,123 @@ public class CallSession {
         } finally {
             lock.unlock();
         }
+    }
+
+    public ClosingHandoffTurnState closingHandoffTurnState() {
+        lock.lock();
+        try {
+            return closingHandoffTurnState;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public long highestObservedBotTurnId() {
+        lock.lock();
+        try {
+            return highestObservedBotTurnId;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public long lastClosedBotTurnId() {
+        lock.lock();
+        try {
+            return lastClosedBotTurnId;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void recordObservedTurn(long turnId, boolean isFinalChunk) {
+        if (turnId > this.highestObservedBotTurnId) {
+            this.highestObservedBotTurnId = turnId;
+        }
+        if (isFinalChunk && turnId > this.lastClosedBotTurnId) {
+            this.lastClosedBotTurnId = turnId;
+        }
+    }
+
+    private void advanceClosingOnActiveSession(
+            long turnId, boolean isFinalChunk, boolean hasPcmPayload, Instant now) {
+        switch (this.closingHandoffTurnState) {
+            case ClosingHandoffTurnState.None ignored -> {}
+            case ClosingHandoffTurnState.Completed ignored -> {}
+            case ClosingHandoffTurnState.AwaitingClosingAudio awaiting ->
+                    advanceAwaitingClosingAudio(awaiting, turnId, isFinalChunk, hasPcmPayload, now);
+            case ClosingHandoffTurnState.StreamingClosingAudio streaming ->
+                    advanceStreamingClosingAudio(
+                            streaming, turnId, isFinalChunk, hasPcmPayload, now);
+        }
+    }
+
+    private boolean evaluateBridgedClosingAudio(
+            long turnId, boolean isFinalChunk, boolean hasPcmPayload, Instant now) {
+        return switch (this.closingHandoffTurnState) {
+            case ClosingHandoffTurnState.None ignored -> false;
+            case ClosingHandoffTurnState.Completed ignored -> false;
+            case ClosingHandoffTurnState.AwaitingClosingAudio awaiting ->
+                    advanceAwaitingClosingAudio(awaiting, turnId, isFinalChunk, hasPcmPayload, now);
+            case ClosingHandoffTurnState.StreamingClosingAudio streaming ->
+                    advanceStreamingClosingAudio(
+                            streaming, turnId, isFinalChunk, hasPcmPayload, now);
+        };
+    }
+
+    private boolean advanceAwaitingClosingAudio(
+            ClosingHandoffTurnState.AwaitingClosingAudio awaiting,
+            long turnId,
+            boolean isFinalChunk,
+            boolean hasPcmPayload,
+            Instant now) {
+        if (expireClosingIfPastDeadline(awaiting.expiresAt(), now)) {
+            return false;
+        }
+        if (turnId <= awaiting.minExclusiveTurnId()
+                || turnId <= this.lastClosedBotTurnId && !isFinalChunk) {
+            return false;
+        }
+        if (!hasPcmPayload && !isFinalChunk) {
+            return false;
+        }
+        recordObservedTurn(turnId, isFinalChunk);
+        if (isFinalChunk) {
+            this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
+            this.closingAudioPreserveUntil = hasPcmPayload ? awaiting.expiresAt() : null;
+            return true;
+        }
+        this.closingHandoffTurnState =
+                new ClosingHandoffTurnState.StreamingClosingAudio(turnId, awaiting.expiresAt());
+        return true;
+    }
+
+    private boolean advanceStreamingClosingAudio(
+            ClosingHandoffTurnState.StreamingClosingAudio streaming,
+            long turnId,
+            boolean isFinalChunk,
+            boolean hasPcmPayload,
+            Instant now) {
+        if (expireClosingIfPastDeadline(streaming.expiresAt(), now)) {
+            return false;
+        }
+        if (turnId != streaming.closingTurnId()) {
+            return false;
+        }
+        if (isFinalChunk) {
+            recordObservedTurn(turnId, true);
+            this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
+            this.closingAudioPreserveUntil = streaming.expiresAt();
+        }
+        return true;
+    }
+
+    private boolean expireClosingIfPastDeadline(Instant expiresAt, Instant now) {
+        if (now.isAfter(expiresAt)) {
+            this.closingHandoffTurnState = new ClosingHandoffTurnState.Completed();
+            this.closingAudioPreserveUntil = null;
+            return true;
+        }
+        return false;
     }
 }

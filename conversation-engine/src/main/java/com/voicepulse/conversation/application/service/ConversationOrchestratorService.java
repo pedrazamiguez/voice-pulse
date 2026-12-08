@@ -1,6 +1,7 @@
 package com.voicepulse.conversation.application.service;
 
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
+import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
@@ -69,6 +70,7 @@ public class ConversationOrchestratorService
     private final @NonNull SpeechToTextPort speechToTextPort;
     private final @NonNull ExecutorService sttVirtualThreadExecutor;
     private final @NonNull OutboundAudioStreamingService outboundAudioStreamingService;
+    private final @NonNull DisruptionTriageCoordinator triageCoordinator;
 
     @Override
     public ConversationSession startConversation(CallId callId, Instant connectedAt) {
@@ -110,6 +112,7 @@ public class ConversationOrchestratorService
                 timestamp);
 
         ConversationSession session = sessionRegistry.getOrCreate(callId, timestamp);
+        CallSessionState previousState = session.state();
         if (!utterance.isBlank()) {
             session.recordCallerUtterance(utterance, timestamp);
         }
@@ -122,6 +125,9 @@ public class ConversationOrchestratorService
         session.recordTurn(timestamp);
 
         CallSessionState resultingState = turnResult.targetState();
+        boolean enteredHandoffReady =
+                !(previousState instanceof CallSessionState.HandoffReady)
+                        && resultingState instanceof CallSessionState.HandoffReady;
         boolean hasSpeakableResponse =
                 turnResult.responseText() != null && !turnResult.responseText().isBlank();
         boolean shouldStreamBotSpeech =
@@ -134,7 +140,17 @@ public class ConversationOrchestratorService
         }
 
         drainAndPublishEvents(session);
-        if (shouldStreamBotSpeech) {
+        if (enteredHandoffReady) {
+            if (shouldStreamBotSpeech) {
+                outboundAudioStreamingService.streamResponseAsync(
+                        callId,
+                        turnResult.responseText(),
+                        timestamp,
+                        () -> publishDeferredTicketIntent(callId, timestamp));
+            } else {
+                publishDeferredTicketIntent(callId, timestamp);
+            }
+        } else if (shouldStreamBotSpeech) {
             outboundAudioStreamingService.streamResponseAsync(
                     callId, turnResult.responseText(), timestamp);
         }
@@ -288,6 +304,26 @@ public class ConversationOrchestratorService
                             + " callId={}",
                     callId,
                     ex);
+        }
+    }
+
+    private void publishDeferredTicketIntent(CallId callId, Instant timestamp) {
+        Optional<ConversationSession> activeSession = sessionRegistry.find(callId);
+        if (activeSession.isEmpty() || activeSession.get().isTerminated()) {
+            log.debug(
+                    "Suppressing deferred TicketFormFilledEvent for inactive or terminated"
+                            + " session: callId={}",
+                    callId);
+            return;
+        }
+        try {
+            triageCoordinator.publishTicketIntent(activeSession.get(), timestamp);
+        } catch (IllegalConversationStateException ex) {
+            log.debug(
+                    "Skipping deferred TicketFormFilledEvent because session state changed:"
+                            + " callId={}, reason={}",
+                    callId,
+                    ex.getMessage());
         }
     }
 

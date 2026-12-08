@@ -135,8 +135,13 @@ public class MockLlmConversationProcessor implements ConversationDialogProcessor
                 RebookingPreference preference = resolvePreference(utterance);
 
                 AirlineDisruptionTicket ticket =
-                        triageCoordinator.finalizeAndRouteTriage(
-                                session, preference, hotelRequired, specialAssistance, timestamp);
+                        triageCoordinator.finalizeAndStageHandoff(
+                                session,
+                                preference,
+                                hotelRequired,
+                                specialAssistance,
+                                null,
+                                timestamp);
 
                 responseText =
                         responseGenerator.handoffReady(

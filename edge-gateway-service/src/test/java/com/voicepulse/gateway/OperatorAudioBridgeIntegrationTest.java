@@ -6,13 +6,17 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.voicepulse.gateway.domain.model.BotAudioDeliveryOutcome;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
+import com.voicepulse.gateway.domain.ports.inbound.DeliverBotAudioUseCase;
 import com.voicepulse.gateway.domain.ports.outbound.AudioFramePublisherPort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
 import com.voicepulse.gateway.infrastructure.kafka.consumer.CallControlSignalingConsumer;
 import com.voicepulse.gateway.infrastructure.ws.CallBridgeRegistry;
 import com.voicepulse.shared.event.CallControlEnvelope;
 import com.voicepulse.shared.event.CallTelemetrySignal;
+import com.voicepulse.shared.event.OperatorRerouteSignal;
+import com.voicepulse.shared.event.OutboundAudioChunkEnvelope;
 import com.voicepulse.shared.model.AudioChunk;
 import com.voicepulse.shared.model.CallSessionId;
 import java.net.URI;
@@ -50,6 +54,8 @@ class OperatorAudioBridgeIntegrationTest {
     @LocalServerPort private int port;
 
     @Autowired private BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
+
+    @Autowired private DeliverBotAudioUseCase deliverBotAudioUseCase;
 
     @Autowired private SessionRegistryPort sessionRegistry;
 
@@ -475,6 +481,218 @@ class OperatorAudioBridgeIntegrationTest {
                         () ->
                                 assertThat(callBridgeRegistry.getAssignedOperatorId(callId))
                                         .isEmpty());
+    }
+
+    @Test
+    @DisplayName(
+            "delivers closing HANDOFF_READY PCM frames after OperatorRerouteSignal without"
+                    + " spurious INTERRUPT, preempts stale bot frames, and relays operator PCM")
+    void deliversClosingHandoffFramesAfterRerouteWithoutInterruptAndRelaysOperatorAudio()
+            throws Exception {
+        CallSessionId callId = CallSessionId.generate();
+        String operatorId = "op-closing-1";
+
+        Sinks.Many<byte[]> callerOutbound = Sinks.many().unicast().onBackpressureBuffer();
+        Sinks.One<Void> callerStop = Sinks.one();
+        List<String> callerControlMessages = new CopyOnWriteArrayList<>();
+        List<byte[]> callerReceivedClosingFrames = new CopyOnWriteArrayList<>();
+        List<TimedFrame> callerReceivedOperatorAudio = new CopyOnWriteArrayList<>();
+
+        CompletableFuture<Void> callerDone =
+                webSocketClient
+                        .execute(
+                                callerUri(callId),
+                                session -> {
+                                    Mono<Void> send =
+                                            session.send(
+                                                            callerOutbound
+                                                                    .asFlux()
+                                                                    .takeUntilOther(
+                                                                            callerStop.asMono())
+                                                                    .map(
+                                                                            bytes ->
+                                                                                    session
+                                                                                            .binaryMessage(
+                                                                                                    f ->
+                                                                                                            f
+                                                                                                                    .wrap(
+                                                                                                                            bytes))))
+                                                    .then(session.close());
+                                    Mono<Void> receive =
+                                            session.receive()
+                                                    .doOnNext(
+                                                            msg -> {
+                                                                if (msg.getType()
+                                                                        == WebSocketMessage.Type
+                                                                                .TEXT) {
+                                                                    callerControlMessages.add(
+                                                                            msg.getPayloadAsText());
+                                                                } else if (msg.getType()
+                                                                        == WebSocketMessage.Type
+                                                                                .BINARY) {
+                                                                    DataBuffer buf =
+                                                                            msg.getPayload();
+                                                                    byte[] bytes =
+                                                                            new byte
+                                                                                    [buf
+                                                                                            .readableByteCount()];
+                                                                    buf.read(bytes);
+                                                                    long rxNanos =
+                                                                            System.nanoTime();
+                                                                    if (bytes.length == FRAME_BYTES
+                                                                            && ByteBuffer.wrap(
+                                                                                                    bytes)
+                                                                                            .getInt(
+                                                                                                    8)
+                                                                                    == 2) {
+                                                                        callerReceivedOperatorAudio
+                                                                                .add(
+                                                                                        new TimedFrame(
+                                                                                                bytes,
+                                                                                                rxNanos));
+                                                                    } else {
+                                                                        callerReceivedClosingFrames
+                                                                                .add(bytes);
+                                                                    }
+                                                                }
+                                                            })
+                                                    .then();
+                                    return Mono.when(send, receive);
+                                })
+                        .toFuture();
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(sessionRegistry.findById(callId)).isPresent());
+
+        // 1. Emit CALL_STATE: HANDOFF_READY -> OperatorRerouteSignal (Bridged + TRANSFERRED)
+        Instant now = Instant.now();
+        CallTelemetrySignal handoffReady =
+                CallTelemetrySignal.callState(callId.toCallId(), 10L, now, "HANDOFF_READY");
+        callControlSignalingConsumer.onCallControlRecord(
+                new ConsumerRecord<>(
+                        "telephony.calls.control", 0, 1L, callId.toString(), handoffReady));
+
+        String endpoint = "/ws/operators/" + operatorId + "/calls/" + callId + "/audio";
+        OperatorRerouteSignal rerouteSignal =
+                new OperatorRerouteSignal(
+                        callId.toCallId(), 11L, now.plusMillis(20), operatorId, endpoint);
+        callControlSignalingConsumer.onCallControlRecord(
+                new ConsumerRecord<>(
+                        "telephony.calls.control", 0, 2L, callId.toString(), rerouteSignal));
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () ->
+                                assertThat(callerControlMessages)
+                                        .anyMatch(
+                                                msg -> msg.contains("\"state\":\"TRANSFERRED\"")));
+
+        // Zero spurious INTERRUPT messages emitted on closing handoff reroute
+        assertThat(callerControlMessages).noneMatch(msg -> msg.contains("\"op\":\"INTERRUPT\""));
+
+        // 2. Deliver closing turn PCM frames while already Bridged
+        for (int i = 0; i < 3; i++) {
+            byte[] closingPcm = encodeFrame(7, i, System.nanoTime());
+            BotAudioDeliveryOutcome outcome =
+                    deliverBotAudioUseCase.deliverBotAudio(
+                            new OutboundAudioChunkEnvelope(
+                                    callId.toCallId(),
+                                    1L,
+                                    i,
+                                    now.plusMillis(30L + i * 20L),
+                                    closingPcm,
+                                    i == 2));
+            assertThat(outcome).isInstanceOf(BotAudioDeliveryOutcome.Delivered.class);
+        }
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(callerReceivedClosingFrames).hasSize(3));
+
+        // 3. Stale bot frames after closing turn completion must return PreemptedByBridge
+        BotAudioDeliveryOutcome staleOutcome =
+                deliverBotAudioUseCase.deliverBotAudio(
+                        new OutboundAudioChunkEnvelope(
+                                callId.toCallId(),
+                                99L,
+                                0L,
+                                now.plusMillis(100),
+                                encodeFrame(9, 0, System.nanoTime()),
+                                false));
+        assertThat(staleOutcome)
+                .isEqualTo(new BotAudioDeliveryOutcome.PreemptedByBridge(callId, operatorId));
+
+        // 4. Operator connects and bidirectional PCM relay works cleanly
+        Sinks.Many<byte[]> operatorOutbound = Sinks.many().unicast().onBackpressureBuffer();
+        Sinks.One<Void> operatorStop = Sinks.one();
+        List<TimedFrame> operatorReceivedCallerAudio = new CopyOnWriteArrayList<>();
+
+        CompletableFuture<Void> operatorDone =
+                webSocketClient
+                        .execute(
+                                operatorUri(operatorId, callId),
+                                session -> {
+                                    Mono<Void> send =
+                                            session.send(
+                                                            operatorOutbound
+                                                                    .asFlux()
+                                                                    .takeUntilOther(
+                                                                            operatorStop.asMono())
+                                                                    .map(
+                                                                            bytes ->
+                                                                                    session
+                                                                                            .binaryMessage(
+                                                                                                    f ->
+                                                                                                            f
+                                                                                                                    .wrap(
+                                                                                                                            bytes))))
+                                                    .then(session.close());
+                                    Mono<Void> receive =
+                                            session.receive()
+                                                    .filter(
+                                                            msg ->
+                                                                    msg.getType()
+                                                                            == WebSocketMessage.Type
+                                                                                    .BINARY)
+                                                    .doOnNext(
+                                                            msg -> {
+                                                                DataBuffer buf = msg.getPayload();
+                                                                byte[] bytes =
+                                                                        new byte
+                                                                                [buf
+                                                                                        .readableByteCount()];
+                                                                buf.read(bytes);
+                                                                operatorReceivedCallerAudio.add(
+                                                                        new TimedFrame(
+                                                                                bytes,
+                                                                                System.nanoTime()));
+                                                            })
+                                                    .then();
+                                    return Mono.when(send, receive);
+                                })
+                        .toFuture();
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () ->
+                                assertThat(callBridgeRegistry.getConnectedSession(callId))
+                                        .isPresent());
+
+        callerOutbound.tryEmitNext(encodeFrame(1, 0, System.nanoTime()));
+        operatorOutbound.tryEmitNext(encodeFrame(2, 0, System.nanoTime()));
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(
+                        () -> {
+                            assertThat(operatorReceivedCallerAudio).hasSize(1);
+                            assertThat(callerReceivedOperatorAudio).hasSize(1);
+                        });
+
+        assertThat(callerControlMessages).noneMatch(msg -> msg.contains("\"op\":\"INTERRUPT\""));
+
+        operatorStop.tryEmitEmpty();
+        callerStop.tryEmitEmpty();
+        operatorDone.get(5, TimeUnit.SECONDS);
+        callerDone.get(5, TimeUnit.SECONDS);
     }
 
     private CloseStatus connectExpectingClose(URI uri) throws Exception {

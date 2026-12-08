@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -24,8 +25,10 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -219,5 +222,98 @@ class OutboundAudioStreamingServiceTest {
 
         streamingService.evictCall(callId);
         assertThat(playbackRegistry.activeCallCount()).isZero();
+    }
+
+    @Test
+    @DisplayName(
+            "Invokes onPlaybackComplete strictly after final PCM chunk and fail-open on all"
+                    + " terminal paths")
+    void streamResponseAsync_invokesOnPlaybackCompleteAfterFinalChunkAndFailOpen() {
+        CallId callId = CallId.generate();
+        Instant now = Instant.parse("2026-12-08T12:00:00Z");
+        byte[] pcm = new byte[640 * 2];
+
+        AtomicBoolean finalChunkPublishedBeforeCallback = new AtomicBoolean(false);
+        AtomicBoolean finalChunkSeen = new AtomicBoolean(false);
+        when(textToSpeechPort.synthesize(eq(callId), eq("Closing prompt"), any())).thenReturn(pcm);
+        doAnswer(
+                        invocation -> {
+                            OutboundAudioChunkEnvelope env = invocation.getArgument(0);
+                            if (env.isFinalChunk()) {
+                                finalChunkSeen.set(true);
+                            }
+                            return null;
+                        })
+                .when(outboundAudioPublisherPort)
+                .publish(any(OutboundAudioChunkEnvelope.class));
+
+        CountDownLatch normalDone = new CountDownLatch(1);
+        streamingService.streamResponseAsync(
+                callId,
+                "Closing prompt",
+                now,
+                () -> {
+                    finalChunkPublishedBeforeCallback.set(finalChunkSeen.get());
+                    normalDone.countDown();
+                });
+
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(
+                        () -> {
+                            assertThat(normalDone.getCount()).isZero();
+                            assertThat(finalChunkPublishedBeforeCallback).isTrue();
+                        });
+
+        // Blank text invokes callback immediately fail-open
+        AtomicInteger failOpenCallbacks = new AtomicInteger(0);
+        streamingService.streamResponseAsync(
+                callId, "   ", now, failOpenCallbacks::incrementAndGet);
+        assertThat(failOpenCallbacks.get()).isEqualTo(1);
+
+        // TTS exception invokes callback fail-open
+        when(textToSpeechPort.synthesize(eq(callId), eq("tts-err"), any()))
+                .thenThrow(new IllegalStateException("TTS down"));
+        streamingService.streamResponseAsync(
+                callId, "tts-err", now, failOpenCallbacks::incrementAndGet);
+
+        // Empty PCM invokes callback fail-open
+        when(textToSpeechPort.synthesize(eq(callId), eq("empty"), any())).thenReturn(new byte[0]);
+        streamingService.streamResponseAsync(
+                callId, "empty", now, failOpenCallbacks::incrementAndGet);
+
+        // Mid-stream cancellation invokes callback fail-open
+        when(textToSpeechPort.synthesize(eq(callId), eq("cancel-mid"), any()))
+                .thenReturn(new byte[640 * 3]);
+        doAnswer(
+                        invocation -> {
+                            OutboundAudioChunkEnvelope env = invocation.getArgument(0);
+                            if (env.sequenceNumber() == 0L) {
+                                streamingService.cancelPlayback(callId);
+                            }
+                            return null;
+                        })
+                .when(outboundAudioPublisherPort)
+                .publish(any(OutboundAudioChunkEnvelope.class));
+        streamingService.streamResponseAsync(
+                callId, "cancel-mid", now, failOpenCallbacks::incrementAndGet);
+
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> assertThat(failOpenCallbacks.get()).isEqualTo(4));
+
+        // RejectedExecutionException invokes callback fail-open synchronously
+        ExecutorService rejectingExecutor = mock(ExecutorService.class);
+        when(rejectingExecutor.submit(any(Runnable.class)))
+                .thenThrow(new RejectedExecutionException("saturated"));
+        OutboundAudioStreamingService rejectingService =
+                new OutboundAudioStreamingService(
+                        textToSpeechPort,
+                        outboundAudioPublisherPort,
+                        new OutboundPlaybackRegistry(),
+                        new PcmFrameChunker(),
+                        rejectingExecutor);
+        AtomicBoolean rejectedCallbackRan = new AtomicBoolean(false);
+        rejectingService.streamResponseAsync(
+                callId, "rejected", now, () -> rejectedCallbackRan.set(true));
+        assertThat(rejectedCallbackRan).isTrue();
     }
 }

@@ -111,11 +111,12 @@ public class LlmToolCallDispatcher {
         RebookingPreference preference = parsePreference(args.rebookingPreference());
 
         AirlineDisruptionTicket ticket =
-                triageCoordinator.finalizeAndRouteTriage(
+                triageCoordinator.finalizeAndStageHandoff(
                         session,
                         preference,
                         args.hotelRequired(),
                         args.specialAssistance(),
+                        null,
                         timestamp);
 
         String skillGroup =
@@ -149,7 +150,7 @@ public class LlmToolCallDispatcher {
         }
 
         AirlineDisruptionTicket ticket =
-                triageCoordinator.finalizeAndRouteTriage(
+                triageCoordinator.finalizeAndStageHandoff(
                         session,
                         RebookingPreference.NEXT_AVAILABLE,
                         false,

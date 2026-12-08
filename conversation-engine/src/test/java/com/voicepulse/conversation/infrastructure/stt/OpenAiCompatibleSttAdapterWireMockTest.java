@@ -18,6 +18,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.audio.OutboundPlaybackRegistry;
+import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
@@ -82,6 +83,7 @@ class OpenAiCompatibleSttAdapterWireMockTest {
     @Mock private CallControlDispatcherPort callControlDispatcher;
     @Mock private ConversationStatePublisherPort statePublisher;
     @Mock private SyntheticInferenceDelayPort syntheticInferenceDelayPort;
+    @Mock private DisruptionTriageCoordinator triageCoordinator;
 
     @BeforeEach
     void setUp() {
@@ -242,7 +244,8 @@ class OpenAiCompatibleSttAdapterWireMockTest {
                         syntheticInferenceDelayPort,
                         adapter,
                         virtualThreadExecutor,
-                        outboundAudioStreamingService);
+                        outboundAudioStreamingService,
+                        triageCoordinator);
 
         wireMockServer.stubFor(
                 post(urlEqualTo("/v1/audio/transcriptions"))

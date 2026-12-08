@@ -130,6 +130,38 @@ public class DisruptionTriageCoordinator {
             boolean specialAssistance,
             String departmentOverride,
             Instant timestamp) {
+        AirlineDisruptionTicket ticket =
+                finalizeAndStageHandoff(
+                        session,
+                        preference,
+                        hotelRequired,
+                        specialAssistance,
+                        departmentOverride,
+                        timestamp);
+        publishTicketIntent(session, timestamp);
+        return ticket;
+    }
+
+    /**
+     * Compiles, finalizes, and routes a disruption ticket to the operator queue and transitions the
+     * session to {@link CallSessionState.HandoffReady}, deferring {@link TicketFormFilledEvent}
+     * publication until closing TTS playback completes.
+     *
+     * @param session active conversation session in {@link CallSessionState.DisruptionTriage}
+     * @param preference passenger rebooking preference
+     * @param hotelRequired true if overnight hotel accommodation is required
+     * @param specialAssistance true if wheelchair/accessibility assistance is required
+     * @param departmentOverride optional skill-group override; policy resolves if null or blank
+     * @param timestamp turn timestamp
+     * @return compiled and finalized disruption ticket
+     */
+    public AirlineDisruptionTicket finalizeAndStageHandoff(
+            ConversationSession session,
+            RebookingPreference preference,
+            boolean hotelRequired,
+            boolean specialAssistance,
+            String departmentOverride,
+            Instant timestamp) {
         Objects.requireNonNull(session, "session cannot be null");
         Objects.requireNonNull(preference, "preference cannot be null");
         Objects.requireNonNull(timestamp, "timestamp cannot be null");
@@ -184,6 +216,45 @@ public class DisruptionTriageCoordinator {
                 operatorRoutingPort.transferToHumanOperator(
                         session.callId(), targetSkillGroup, ticket.ticketId());
 
+        session.attachDisruptionTicket(ticket);
+        session.prepareHandoff(ticket.ticketId().toString(), targetSkillGroup);
+
+        log.info(
+                "Disruption triage finalized and staged for handoff: callId={}, ticketId={},"
+                        + " receiptStatus={}, skillGroup={}, routingStatus={}",
+                session.callId(),
+                ticket.ticketId(),
+                submissionReceipt.status(),
+                targetSkillGroup,
+                handoffReceipt.status());
+
+        return ticket;
+    }
+
+    /**
+     * Publishes {@link TicketFormFilledEvent} from the staged disruption ticket and {@link
+     * CallSessionState.HandoffReady} state.
+     *
+     * @param session conversation session in {@link CallSessionState.HandoffReady} with a staged
+     *     ticket
+     * @param timestamp event timestamp
+     */
+    public void publishTicketIntent(ConversationSession session, Instant timestamp) {
+        Objects.requireNonNull(session, "session cannot be null");
+        Objects.requireNonNull(timestamp, "timestamp cannot be null");
+
+        if (!(session.state() instanceof CallSessionState.HandoffReady handoff)) {
+            throw new IllegalConversationStateException(
+                    "Cannot publish ticket intent from state: " + session.state());
+        }
+        AirlineDisruptionTicket ticket =
+                session.disruptionTicket()
+                        .orElseThrow(
+                                () ->
+                                        new IllegalConversationStateException(
+                                                "No disruption ticket staged for session: "
+                                                        + session.callId()));
+
         TicketFormFilledEvent event =
                 new TicketFormFilledEvent(
                         session.callId(),
@@ -195,23 +266,9 @@ public class DisruptionTriageCoordinator {
                         ticket.rebookingPreference(),
                         ticket.hotelRequired(),
                         ticket.specialAssistance(),
-                        targetSkillGroup,
+                        handoff.targetSkillGroup(),
                         ticket.payload(),
                         timestamp);
         ticketIntentPublisherPort.publishTicketFilled(event);
-
-        session.attachDisruptionTicket(ticket);
-        session.prepareHandoff(ticket.ticketId().toString(), targetSkillGroup);
-
-        log.info(
-                "Disruption triage finalized and routed: callId={}, ticketId={}, receiptStatus={},"
-                        + " skillGroup={}, routingStatus={}",
-                session.callId(),
-                ticket.ticketId(),
-                submissionReceipt.status(),
-                targetSkillGroup,
-                handoffReceipt.status());
-
-        return ticket;
     }
 }

@@ -8,6 +8,7 @@ import com.voicepulse.gateway.domain.ports.outbound.BotAudioDeliveryPort;
 import com.voicepulse.gateway.domain.ports.outbound.SessionRegistryPort;
 import com.voicepulse.shared.event.OutboundAudioChunkEnvelope;
 import com.voicepulse.shared.model.CallSessionId;
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -40,9 +41,18 @@ public class BotAudioDeliveryService implements DeliverBotAudioUseCase {
 
     private BotAudioDeliveryOutcome evaluateAndDeliver(
             CallSessionId sessionId, CallSession session, OutboundAudioChunkEnvelope envelope) {
+        boolean canDeliver =
+                session.canDeliverBotAudio(
+                        envelope.turnId(),
+                        envelope.isFinalChunk(),
+                        envelope.pcmData().length > 0,
+                        Instant.now());
         return switch (session.state()) {
             case CallSessionState.Bridged bridged ->
-                    new BotAudioDeliveryOutcome.PreemptedByBridge(sessionId, bridged.operatorId());
+                    canDeliver
+                            ? deliverActiveSession(sessionId, envelope)
+                            : new BotAudioDeliveryOutcome.PreemptedByBridge(
+                                    sessionId, bridged.operatorId());
             case CallSessionState.Disconnected ignored ->
                     new BotAudioDeliveryOutcome.SessionTerminated(sessionId);
             case CallSessionState.Connected ignored -> deliverActiveSession(sessionId, envelope);

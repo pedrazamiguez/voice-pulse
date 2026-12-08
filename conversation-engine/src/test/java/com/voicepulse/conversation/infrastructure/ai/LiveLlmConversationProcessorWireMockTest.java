@@ -410,6 +410,8 @@ class LiveLlmConversationProcessorWireMockTest {
         verify(disruptionTicketPort).finalizeTicket(ticket);
         verify(operatorRoutingPort)
                 .transferToHumanOperator(callId, "DISRUPTION_DESK_GOLD", ticket.ticketId());
+        verify(ticketIntentPublisherPort, never()).publishTicketFilled(any());
+        triageCoordinator.publishTicketIntent(session, now);
         verify(ticketIntentPublisherPort).publishTicketFilled(eventCaptor.capture());
         assertThat(eventCaptor.getValue().targetSkillGroup()).isEqualTo("DISRUPTION_DESK_GOLD");
     }

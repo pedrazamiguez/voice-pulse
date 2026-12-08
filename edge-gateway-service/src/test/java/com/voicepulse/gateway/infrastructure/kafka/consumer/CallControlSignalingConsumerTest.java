@@ -179,4 +179,28 @@ class CallControlSignalingConsumerTest {
         assertThatCode(() -> consumer.onCallControlRecord(record)).doesNotThrowAnyException();
         verify(deliverCallerTelemetryUseCase).deliverTelemetry(signal);
     }
+
+    @Test
+    @DisplayName(
+            "onCallControlRecord marks session HANDOFF_READY on CALL_STATE: HANDOFF_READY and"
+                    + " isolates CallSessionNotFoundException")
+    void marksHandoffReadyAndIsolatesMissingSession() {
+        CallId callId = CallId.generate();
+        CallSessionId sessionId = CallSessionId.fromCallId(callId);
+        Instant ts = Instant.now();
+        CallTelemetrySignal signal =
+                CallTelemetrySignal.callState(callId, 14L, ts, "HANDOFF_READY");
+        ConsumerRecord<String, CallControlEnvelope> record =
+                new ConsumerRecord<>(TOPIC, 0, 108L, callId.toString(), signal);
+
+        consumer.onCallControlRecord(record);
+
+        verify(deliverCallerTelemetryUseCase).deliverTelemetry(signal);
+        verify(bridgeOperatorAudioUseCase).markHandoffReady(sessionId, ts);
+
+        doThrow(new CallSessionNotFoundException(sessionId))
+                .when(bridgeOperatorAudioUseCase)
+                .markHandoffReady(sessionId, ts);
+        assertThatCode(() -> consumer.onCallControlRecord(record)).doesNotThrowAnyException();
+    }
 }

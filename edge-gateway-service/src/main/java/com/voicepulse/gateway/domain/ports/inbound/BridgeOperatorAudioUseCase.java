@@ -8,6 +8,15 @@ import java.time.Instant;
 public interface BridgeOperatorAudioUseCase {
 
     /**
+     * Marks the session as awaiting its closing {@code HandoffReady} bot TTS turn so an early
+     * {@code OperatorRerouteSignal} does not drop or flush the closing announcement.
+     *
+     * @param sessionId caller session identifier
+     * @param occurredAt timestamp when {@code HANDOFF_READY} occurred
+     */
+    void markHandoffReady(CallSessionId sessionId, Instant occurredAt);
+
+    /**
      * Activates an audio bridge between an active call session and an assigned human operator.
      *
      * @param sessionId caller session identifier

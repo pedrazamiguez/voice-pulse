@@ -17,6 +17,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.voicepulse.conversation.ConversationEngineApplication;
 import com.voicepulse.conversation.application.audio.OutboundAudioStreamingService;
 import com.voicepulse.conversation.application.dialog.ConversationResponseGenerator;
+import com.voicepulse.conversation.application.dialog.DisruptionTriageCoordinator;
 import com.voicepulse.conversation.application.registry.BargeInGateRegistry;
 import com.voicepulse.conversation.application.registry.ConversationSessionRegistry;
 import com.voicepulse.conversation.application.registry.SpeechUtteranceBufferRegistry;
@@ -191,6 +192,7 @@ class EndToEndMcpTriageIntegrationTest {
     private final SpeechToTextPort speechToTextPort;
     private final ExecutorService sttVirtualThreadExecutor;
     private final OutboundAudioStreamingService outboundAudioStreamingService;
+    private final DisruptionTriageCoordinator triageCoordinator;
 
     private Consumer<String, TicketFormFilledEvent> ticketIntentConsumer;
 
@@ -215,7 +217,8 @@ class EndToEndMcpTriageIntegrationTest {
             @Autowired SpeechToTextPort speechToTextPort,
             @Autowired @Qualifier("sttVirtualThreadExecutor")
                     ExecutorService sttVirtualThreadExecutor,
-            @Autowired OutboundAudioStreamingService outboundAudioStreamingService) {
+            @Autowired OutboundAudioStreamingService outboundAudioStreamingService,
+            @Autowired DisruptionTriageCoordinator triageCoordinator) {
         this.audioPublisher = audioPublisher;
         this.progressConversationUseCase = progressConversationUseCase;
         this.sessionRegistry = sessionRegistry;
@@ -236,6 +239,7 @@ class EndToEndMcpTriageIntegrationTest {
         this.speechToTextPort = speechToTextPort;
         this.sttVirtualThreadExecutor = sttVirtualThreadExecutor;
         this.outboundAudioStreamingService = outboundAudioStreamingService;
+        this.triageCoordinator = triageCoordinator;
     }
 
     @DynamicPropertySource
@@ -555,7 +559,8 @@ class EndToEndMcpTriageIntegrationTest {
                         new NoOpSyntheticInferenceDelayPort(),
                         speechToTextPort,
                         sttVirtualThreadExecutor,
-                        outboundAudioStreamingService);
+                        outboundAudioStreamingService,
+                        triageCoordinator);
 
         CallId callId = CallId.generate();
         Instant t0 = Instant.parse("2026-11-11T09:20:00Z");

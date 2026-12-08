@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.instancio.Select.field;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -242,5 +243,83 @@ class DisruptionTriageCoordinatorTest {
                                         false,
                                         now))
                 .isInstanceOf(IllegalConversationStateException.class);
+    }
+
+    @Test
+    @DisplayName(
+            "finalizeAndStageHandoff invokes MCP ports and transitions to HandoffReady without"
+                    + " publishing TicketFormFilledEvent until publishTicketIntent")
+    void finalizeAndStageHandoff_defersTicketIntentUntilPublishTicketIntent() {
+        ConversationSession session = ConversationSession.start(callId, now);
+        session.greet(now);
+        session.promptPassengerDetails(1);
+        session.awaitBookingConfirmation("A8F9X2", now.plusSeconds(1));
+
+        CustomerProfile profile =
+                Instancio.of(CustomerProfile.class)
+                        .set(field(CustomerProfile::pnr), new Pnr("A8F9X2"))
+                        .set(field(CustomerProfile::customerName), "Elena")
+                        .set(field(CustomerProfile::frequentFlyerTier), FrequentFlyerTier.GOLD)
+                        .set(
+                                field(CustomerProfile::activeItinerary),
+                                Instancio.of(ActiveItinerary.class)
+                                        .set(
+                                                field(ActiveItinerary::flightNumber),
+                                                new FlightNumber("SW-104"))
+                                        .set(
+                                                field(ActiveItinerary::disruptionReason),
+                                                DisruptionReason.CANCELED_WEATHER)
+                                        .create())
+                        .create();
+        session.confirmBooking(profile, now.plusSeconds(2));
+
+        when(disruptionTicketPort.finalizeTicket(any(AirlineDisruptionTicket.class)))
+                .thenReturn(
+                        Instancio.of(TicketSubmissionReceipt.class)
+                                .set(field(TicketSubmissionReceipt::pnr), new Pnr("A8F9X2"))
+                                .create());
+        when(operatorRoutingPort.transferToHumanOperator(
+                        eq(callId), eq("DISRUPTION_DESK_GOLD"), any(UUID.class)))
+                .thenReturn(
+                        Instancio.of(OperatorHandoffReceipt.class)
+                                .set(field(OperatorHandoffReceipt::callId), callId)
+                                .set(
+                                        field(OperatorHandoffReceipt::department),
+                                        "DISRUPTION_DESK_GOLD")
+                                .create());
+
+        AirlineDisruptionTicket ticket =
+                coordinator.finalizeAndStageHandoff(
+                        session, RebookingPreference.NEXT_AVAILABLE, true, false, null, now);
+
+        assertThat(session.state())
+                .isEqualTo(
+                        new CallSessionState.HandoffReady(
+                                ticket.ticketId().toString(), "DISRUPTION_DESK_GOLD"));
+        verify(disruptionTicketPort).finalizeTicket(ticket);
+        verify(operatorRoutingPort)
+                .transferToHumanOperator(callId, "DISRUPTION_DESK_GOLD", ticket.ticketId());
+        verify(ticketIntentPublisherPort, never()).publishTicketFilled(any());
+
+        Instant publishAt = now.plusSeconds(4);
+        coordinator.publishTicketIntent(session, publishAt);
+
+        verify(ticketIntentPublisherPort).publishTicketFilled(eventCaptor.capture());
+        TicketFormFilledEvent event = eventCaptor.getValue();
+        assertThat(event.callId()).isEqualTo(callId);
+        assertThat(event.ticketId()).isEqualTo(ticket.ticketId());
+        assertThat(event.targetSkillGroup()).isEqualTo("DISRUPTION_DESK_GOLD");
+        assertThat(event.timestamp()).isEqualTo(publishAt);
+    }
+
+    @Test
+    @DisplayName("publishTicketIntent rejects session not in HandoffReady")
+    void publishTicketIntent_invalidState_throwsIllegalConversationStateException() {
+        ConversationSession session = ConversationSession.start(callId, now);
+        session.greet(now);
+
+        assertThatThrownBy(() -> coordinator.publishTicketIntent(session, now))
+                .isInstanceOf(IllegalConversationStateException.class);
+        verifyNoInteractions(ticketIntentPublisherPort);
     }
 }
