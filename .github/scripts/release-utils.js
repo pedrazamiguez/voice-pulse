@@ -259,20 +259,54 @@ function computeNextVersion(currentVersion, { isMajor = false, isHotfix = false,
 }
 
 /**
+ * Computes the release version to stamp on a release/* branch cut from develop.
+ * - For standard releases (isMajor === false): strips -SNAPSHOT from developVersion.
+ * - For major releases (isMajor === true): bumps to (major+1).0.0 unless developVersion
+ *   is already pre-bumped to an unreleased X.0.0-SNAPSHOT (major > 0, minor === 0, patch === 0,
+ *   and strictly higher major than mainVersion if provided) to avoid double-bumping major.
+ *
+ * @param {string} developVersion e.g. "0.11.0-SNAPSHOT" or "1.0.0-SNAPSHOT"
+ * @param {object} [options]
+ * @param {boolean} [options.isMajor=false]
+ * @param {string} [options.mainVersion='']
+ * @returns {{ releaseVersion: string }}
+ */
+function computeReleaseVersion(developVersion, { isMajor = false, mainVersion = '' } = {}) {
+  const dev = parseSemver(developVersion);
+  if (!isMajor) {
+    return { releaseVersion: dev.clean };
+  }
+
+  const cleanMain = typeof mainVersion === 'string' ? mainVersion.trim() : '';
+  const alreadyPreBumpedMajor =
+    dev.major > 0 &&
+    dev.minor === 0 &&
+    dev.patch === 0 &&
+    (!cleanMain || dev.major > parseSemver(cleanMain).major);
+
+  if (alreadyPreBumpedMajor) {
+    return { releaseVersion: dev.clean };
+  }
+
+  return { releaseVersion: `${dev.major + 1}.0.0` };
+}
+
+/**
  * Computes the target -SNAPSHOT version for sync-main-to-develop.
- * - Uses bumpType ('minor' | 'patch' | 'major') when provided (workflow_dispatch),
- *   otherwise defaults to minor (or major if isMajor === true) for workflow_run.
+ * - Uses bumpType ('minor' | 'patch' | 'major') when explicitly provided (workflow_dispatch).
+ * - Otherwise (automatic workflow_run after any release or hotfix), always targets
+ *   the next minor iteration from mainVersion (X.(Y+1).0-SNAPSHOT) — never bumping major
+ *   based on labels of the just-shipped release.
  * - Never downgrades below developVersion (if provided and non-empty), returning
  *   max(candidate, developVersion) as X.Y.Z-SNAPSHOT.
  *
  * @param {string} mainVersion
  * @param {string} [developVersion]
  * @param {object} [options]
- * @param {boolean} [options.isMajor=false]
  * @param {'minor'|'patch'|'major'} [options.bumpType]
  * @returns {{ releaseVersion: string, snapshotVersion: string }}
  */
-function computeDevelopSyncSnapshotVersion(mainVersion, developVersion, { isMajor = false, bumpType } = {}) {
+function computeDevelopSyncSnapshotVersion(mainVersion, developVersion, { bumpType } = {}) {
   let candidate;
   if (bumpType !== undefined && bumpType !== null && bumpType !== '') {
     if (!['minor', 'patch', 'major'].includes(bumpType)) {
@@ -283,7 +317,7 @@ function computeDevelopSyncSnapshotVersion(mainVersion, developVersion, { isMajo
       isPatch: bumpType === 'patch'
     });
   } else {
-    candidate = computeNextVersion(mainVersion, { isMajor: Boolean(isMajor) });
+    candidate = computeNextVersion(mainVersion);
   }
 
   const cleanDevelop = typeof developVersion === 'string' ? developVersion.trim() : '';
@@ -588,6 +622,7 @@ module.exports = {
   calculateBranchMetadata,
   validateBranchTarget,
   computeNextVersion,
+  computeReleaseVersion,
   parseSemver,
   compareSemver,
   extractPomVersion,

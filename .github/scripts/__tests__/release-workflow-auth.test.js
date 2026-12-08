@@ -169,11 +169,19 @@ test('GitHub Actions Workflow Contracts — Issue #116 release & sync PR CI gate
       false,
       'sync-main-to-develop.yml must not apply isHotfix patch bumps to develop'
     );
+    assert.equal(
+      /labels\.includes\(['"]major['"]\)|\bisMajor\b/.test(content),
+      false,
+      'sync-main-to-develop.yml must never bump the next develop iteration to major based on a released PR major label'
+    );
   });
 
-  await t.test('create-branch-from-issue.yml handles is_hotfix tag-aware patch bumping with Node 24 actions and token auth', () => {
+  await t.test('create-branch-from-issue.yml computes release version via computeReleaseVersion and handles is_hotfix patch bumping', () => {
     const content = fs.readFileSync(CREATE_BRANCH_WORKFLOW_PATH, 'utf8');
 
+    assert.match(content, /is_major:\s*\$\{\{\s*steps\.branch-meta\.outputs\.is_major\s*\}\}/);
+    assert.match(content, /computeReleaseVersion/);
+    assert.match(content, /git fetch origin \+refs\/heads\/main:refs\/remotes\/origin\/main/);
     assert.match(content, /is_hotfix:\s*\$\{\{\s*steps\.branch-meta\.outputs\.is_hotfix\s*\}\}/);
     assert.match(content, /refs\/tags\/v\$\{CURRENT_VERSION\}/);
     assert.match(content, /computeNextVersion\(process\.env\.CURRENT_VERSION,\s*\{\s*isHotfix:\s*true\s*\}\)/);
