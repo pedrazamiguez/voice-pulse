@@ -8,7 +8,7 @@ export SONAR_HOST_URL
 export SONAR_TOKEN
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help setup hooks fast-check pre-pr check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down demo demo-down verify-demo lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-smoke-ci load-storm load-test load-soak load-ab-sampling load-capacity load-multinode
+.PHONY: help setup hooks fast-check pre-pr test-web-audio check arch-check format test deps-check deps-update docker-infra docker-infra-down verify-infra docker-stack-build docker-stack docker-stack-down demo demo-down verify-demo lint-observability verify-stack verify-perf doctor clean ai-setup rag-index test-rag test-wiki test-changelog knowledge-update sonar roadmap-status load-smoke load-smoke-ci load-storm load-test load-soak load-ab-sampling load-capacity load-multinode
 
 CYAN   := \033[0;36m
 GREEN  := \033[0;32m
@@ -73,7 +73,12 @@ fast-check: ## Rapid incremental check (Spotless + ArchUnit, < 15s)
 	@$(MVN) spotless:check test -Dtest=ArchitectureTest -q
 	@printf "$(GREEN)✅ Fast check passed (< 15s).$(NC)\n"
 
-pre-pr: arch-check ## Complete pre-PR gate (ArchUnit, 600-line audit, Spotless, SpotBugs)
+test-web-audio: ## Run deterministic Node simulation tests for browser capture pipeline
+	@printf "$(YELLOW)⏳ Running web audio capture pipeline tests...$(NC)\n"
+	@node --test edge-gateway-service/src/test/js/
+	@printf "$(GREEN)✅ Web audio capture pipeline tests passed.$(NC)\n"
+
+pre-pr: arch-check test-web-audio ## Complete pre-PR gate (ArchUnit, 600-line audit, web audio tests, Spotless, SpotBugs)
 	@printf "$(YELLOW)⏳ Running pre-PR static analysis & compiler audits...$(NC)\n"
 	@$(MVN) spotless:check test-compile spotbugs:check -q
 	@printf "$(GREEN)✅ Pre-PR verification passed (Spotless, SpotBugs, ArchUnit, 600-line ceiling).$(NC)\n"

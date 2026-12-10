@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(infra): auto-pull Whisper STT model on demo startup for local and hybrid modes ([#228](https://github.com/pedrazamiguez/voice-pulse/issues/228))
 - fix(audio-pipeline): resolve Chrome AudioWorklet stall, Safari AudioContext gesture loss, and CPU STT timeouts ([#229](https://github.com/pedrazamiguez/voice-pulse/issues/229))
 - fix(audio-pipeline): prevent OperatorRerouteSignal from preempting closing HandoffReady TTS audio ([#232](https://github.com/pedrazamiguez/voice-pulse/issues/232))
+- fix(audio-pipeline): eliminate first-call outbound microphone stall in browser softphone and operator console ([#234](https://github.com/pedrazamiguez/voice-pulse/issues/234))
 
 ## [1.0.0] - 2026-12-07
 ### Added

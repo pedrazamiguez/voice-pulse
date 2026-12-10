@@ -27,10 +27,7 @@ class OperatorWebConsole {
 
         this.audioWs = null;
         this.audioContext = null;
-        this.mediaStream = null;
-        this.micSource = null;
-        this.workletNode = null;
-        this.analyserNode = null;
+        this.capturePipeline = null;
         this.vuAnimId = null;
         this.isAudioConnected = false;
         this.isMuted = false;
@@ -782,49 +779,20 @@ class OperatorWebConsole {
                     ? this.audioContext.resume().catch(() => {})
                     : Promise.resolve();
 
-            this.mediaStream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    channelCount: 1,
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true
-                }
+            // Dedicated capture AudioContext is created only after getUserMedia() resolves.
+            this.capturePipeline = new CapturePipeline({
+                audioContextFactory: () => new AudioContextClass({ latencyHint: 'interactive' }),
+                getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+                log: (message, level) => this.log(message, level),
+                isTransportOpen: () => this.isAudioConnected && this.audioWs && this.audioWs.readyState === WebSocket.OPEN,
+                onPcm: (buffer) => this.sendCapturedPcm(buffer)
             });
+            await this.capturePipeline.start();
 
             await initialResumePromise;
             if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
                 await this.audioContext.resume();
             }
-
-            await this.audioContext.audioWorklet.addModule('audio-processor.worklet.js');
-
-            this.micSource = this.audioContext.createMediaStreamSource(this.mediaStream);
-            this.workletNode = new AudioWorkletNode(
-                this.audioContext,
-                'linear-pcm16-downsampler-processor',
-                {
-                    numberOfInputs: 1,
-                    numberOfOutputs: 1,
-                    outputChannelCount: [1]
-                }
-            );
-            this.workletNode.onprocessorerror = (event) => {
-                const details = (event && event.message) ? event.message : 'AudioWorklet processor error';
-                this.log(`AudioWorklet processor error: ${details}`, 'error');
-            };
-            this.workletNode.port.onmessage = (event) => {
-                if (event.data && event.data.type === 'pcm' && this.isAudioConnected && this.audioWs && this.audioWs.readyState === WebSocket.OPEN) {
-                    this.audioWs.send(event.data.buffer);
-                    this.audioPacketsSent++;
-                    this.dom.metricAudioSent.textContent = `${this.audioPacketsSent} pkts`;
-                }
-            };
-
-            this.analyserNode = this.audioContext.createAnalyser();
-            this.analyserNode.fftSize = 256;
-            this.micSource.connect(this.workletNode);
-            this.workletNode.connect(this.audioContext.destination);
-            this.micSource.connect(this.analyserNode);
 
             this.audioWs = new WebSocket(bridgeUrl);
             this.audioWs.binaryType = 'arraybuffer';
@@ -836,6 +804,7 @@ class OperatorWebConsole {
                 this.dom.btnAudioConnect.className = 'btn btn-danger';
                 this.dom.btnAudioMute.disabled = false;
                 this.startVuMeter();
+                this.capturePipeline.armWatchdog();
                 this.log('Operator PCM audio bridge active.', 'success');
             };
 
@@ -855,6 +824,14 @@ class OperatorWebConsole {
         } catch (err) {
             this.log(`Failed to start audio bridge: ${err.message}`, 'error');
             this.cleanupAudio();
+        }
+    }
+
+    sendCapturedPcm(buffer) {
+        if (this.isAudioConnected && this.audioWs && this.audioWs.readyState === WebSocket.OPEN) {
+            this.audioWs.send(buffer);
+            this.audioPacketsSent++;
+            this.dom.metricAudioSent.textContent = `${this.audioPacketsSent} pkts`;
         }
     }
 
@@ -889,28 +866,28 @@ class OperatorWebConsole {
     }
 
     toggleAudioMute() {
-        if (!this.isAudioConnected || !this.mediaStream) return;
+        if (!this.isAudioConnected || !this.capturePipeline) return;
         this.isMuted = !this.isMuted;
-        this.mediaStream.getAudioTracks().forEach((track) => {
-            track.enabled = !this.isMuted;
-        });
-        if (this.workletNode) {
-            this.workletNode.port.postMessage({ type: 'mute', value: this.isMuted });
-        }
+        this.capturePipeline.setMuted(this.isMuted);
         this.dom.btnAudioMute.setAttribute('aria-pressed', String(this.isMuted));
         this.dom.btnAudioMute.textContent = this.isMuted ? 'Unmute Mic' : 'Mute Mic';
     }
 
     startVuMeter() {
-        if (!this.analyserNode) return;
-        const dataArray = new Uint8Array(this.analyserNode.frequencyBinCount);
+        if (!this.capturePipeline || !this.capturePipeline.analyser) return;
+        const dataArray = new Uint8Array(this.capturePipeline.analyser.frequencyBinCount);
         const render = () => {
             if (!this.isAudioConnected) {
                 this.dom.audioVuBar.style.width = '0%';
                 this.dom.audioVuValue.textContent = '0%';
                 return;
             }
-            this.analyserNode.getByteTimeDomainData(dataArray);
+            const analyser = this.capturePipeline && this.capturePipeline.analyser;
+            if (!analyser) {
+                this.vuAnimId = requestAnimationFrame(render);
+                return;
+            }
+            analyser.getByteTimeDomainData(dataArray);
             let sum = 0;
             for (let i = 0; i < dataArray.length; i++) {
                 const norm = (dataArray[i] - 128) / 128;
@@ -947,25 +924,9 @@ class OperatorWebConsole {
             cancelAnimationFrame(this.vuAnimId);
             this.vuAnimId = null;
         }
-        if (this.micSource) {
-            try {
-                this.micSource.disconnect();
-            } catch (ignored) {}
-            this.micSource = null;
-        }
-        if (this.mediaStream) {
-            this.mediaStream.getTracks().forEach((track) => track.stop());
-            this.mediaStream = null;
-        }
-        if (this.workletNode) {
-            this.workletNode.onprocessorerror = null;
-            this.workletNode.port.onmessage = null;
-            this.workletNode.disconnect();
-            this.workletNode = null;
-        }
-        if (this.analyserNode) {
-            this.analyserNode.disconnect();
-            this.analyserNode = null;
+        if (this.capturePipeline) {
+            this.capturePipeline.stop();
+            this.capturePipeline = null;
         }
         if (this.audioContext && this.audioContext.state !== 'closed') {
             this.audioContext.close();
