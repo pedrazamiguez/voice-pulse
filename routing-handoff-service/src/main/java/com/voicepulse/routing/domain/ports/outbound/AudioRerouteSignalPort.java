@@ -26,4 +26,12 @@ public interface AudioRerouteSignalPort {
      * @param signal handoff completion telemetry envelope
      */
     void sendHandoffCompletedSignal(CallTelemetrySignal signal);
+
+    /**
+     * Dispatches a {@link CallTelemetrySignal} of type {@code HANDOFF_QUEUED} so the caller
+     * Softphone leaves {@code HANDOFF_READY} and reflects the queued waiting state.
+     *
+     * @param signal handoff queued telemetry envelope
+     */
+    void sendHandoffQueuedSignal(CallTelemetrySignal signal);
 }

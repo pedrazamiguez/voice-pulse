@@ -23,6 +23,9 @@ import java.util.Objects;
             value = OperatorWsMessage.HandoffStateChangedMessage.class,
             name = "HANDOFF_STATE"),
     @JsonSubTypes.Type(value = OperatorWsMessage.PongMessage.class, name = "PONG"),
+    @JsonSubTypes.Type(
+            value = OperatorWsMessage.PresenceExpiredMessage.class,
+            name = "PRESENCE_EXPIRED"),
     @JsonSubTypes.Type(value = OperatorWsMessage.ConsoleErrorMessage.class, name = "ERROR")
 })
 public sealed interface OperatorWsMessage
@@ -31,6 +34,7 @@ public sealed interface OperatorWsMessage
                 OperatorWsMessage.QueueMetricsMessage,
                 OperatorWsMessage.HandoffStateChangedMessage,
                 OperatorWsMessage.PongMessage,
+                OperatorWsMessage.PresenceExpiredMessage,
                 OperatorWsMessage.ConsoleErrorMessage {
 
     /** Full initial or replayed operator console state snapshot. */
@@ -94,6 +98,20 @@ public sealed interface OperatorWsMessage
         public PongMessage {
             Objects.requireNonNull(operatorId, "operatorId cannot be null");
             Objects.requireNonNull(serverTime, "serverTime cannot be null");
+        }
+    }
+
+    /**
+     * Notification that the operator's Redis presence expired or is absent, so the console must
+     * re-register instead of displaying a stale AVAILABLE state.
+     */
+    record PresenceExpiredMessage(String operatorId, String reason, Instant timestamp)
+            implements OperatorWsMessage {
+
+        public PresenceExpiredMessage {
+            Objects.requireNonNull(operatorId, "operatorId cannot be null");
+            Objects.requireNonNull(reason, "reason cannot be null");
+            Objects.requireNonNull(timestamp, "timestamp cannot be null");
         }
     }
 

@@ -102,6 +102,17 @@ public class OperatorRerouteDispatcher {
         audioRerouteSignalPort.sendHandoffCompletedSignal(signal);
     }
 
+    /**
+     * Emits a caller-facing {@link CallTelemetrySignal#handoffQueued} control event keyed by callId
+     * so the Softphone transitions out of {@code HANDOFF_READY} while awaiting an operator.
+     */
+    public void dispatchQueued(CallId callId, int queuePosition, Instant timestamp) {
+        Objects.requireNonNull(callId, "callId cannot be null");
+        audioRerouteSignalPort.sendHandoffQueuedSignal(
+                CallTelemetrySignal.handoffQueued(
+                        callId, rerouteSequence.getAndIncrement(), timestamp, queuePosition));
+    }
+
     /** Broadcasts updated priority queue depth metrics for a skill group. */
     public void broadcastQueueDepth(SkillGroup skillGroup, long queueDepth) {
         operatorDispatchPort.broadcastQueueMetrics(skillGroup, queueDepth);

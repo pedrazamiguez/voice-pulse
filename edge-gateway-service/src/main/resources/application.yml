@@ -35,6 +35,8 @@ voicepulse:
     session-registry:
       outbound-buffer-capacity: ${GATEWAY_SESSION_OUTBOUND_BUFFER_CAPACITY:512}
       initial-capacity: ${GATEWAY_SESSION_INITIAL_CAPACITY:16384}
+    handoff:
+      completion-drain-ms: ${HANDOFF_COMPLETION_DRAIN_MS:1500}
     bridge:
       outbound-buffer-capacity: ${GATEWAY_BRIDGE_OUTBOUND_BUFFER_CAPACITY:512}
       initial-capacity: ${GATEWAY_BRIDGE_INITIAL_CAPACITY:2048}

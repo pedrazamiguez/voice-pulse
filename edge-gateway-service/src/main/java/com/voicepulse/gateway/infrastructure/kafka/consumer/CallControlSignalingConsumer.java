@@ -1,12 +1,11 @@
 package com.voicepulse.gateway.infrastructure.kafka.consumer;
 
 import com.voicepulse.gateway.domain.exception.CallSessionNotFoundException;
-import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
-import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
+import com.voicepulse.gateway.infrastructure.ws.HandoffCompletionDrainer;
 import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
@@ -38,7 +37,7 @@ public class CallControlSignalingConsumer {
     private final @NonNull BridgeOperatorAudioUseCase bridgeOperatorAudioUseCase;
     private final @NonNull ApplyBackpressureUseCase applyBackpressureUseCase;
     private final @NonNull DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
-    private final @NonNull ManageCallSessionUseCase manageCallSessionUseCase;
+    private final @NonNull HandoffCompletionDrainer handoffCompletionDrainer;
 
     @KafkaListener(
             topics = "${voicepulse.gateway.kafka.control-topic:telephony.calls.control}",
@@ -176,20 +175,7 @@ public class CallControlSignalingConsumer {
         }
 
         if (telemetry.telemetryType() == CallTelemetryType.HANDOFF_COMPLETED) {
-            CallSessionId sessionId = CallSessionId.fromCallId(telemetry.callId());
-            try {
-                manageCallSessionUseCase.terminateSession(
-                        sessionId, DisconnectReason.OPERATOR_COMPLETED);
-            } catch (CallSessionNotFoundException ex) {
-                log.debug(
-                        "Session already absent on HANDOFF_COMPLETED termination: callId={}",
-                        sessionId);
-            } catch (Exception ex) {
-                log.warn(
-                        "Failed to terminate session on HANDOFF_COMPLETED: callId={}, error={}",
-                        sessionId,
-                        ex.getMessage());
-            }
+            handoffCompletionDrainer.scheduleClose(CallSessionId.fromCallId(telemetry.callId()));
         }
     }
 }

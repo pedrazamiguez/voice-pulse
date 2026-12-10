@@ -23,6 +23,11 @@ public class NoOpAudioRerouteSignalPort implements AudioRerouteSignalPort {
     }
 
     @Override
+    public void sendHandoffQueuedSignal(CallTelemetrySignal signal) {
+        log.debug("No-op sendHandoffQueuedSignal: callId={}", signal.callId());
+    }
+
+    @Override
     public void sendHandoffCompletedSignal(CallTelemetrySignal signal) {
         log.debug(
                 "No-op sendHandoffCompletedSignal: callId={}, operatorId={}",

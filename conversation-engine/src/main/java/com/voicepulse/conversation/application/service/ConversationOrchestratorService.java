@@ -187,6 +187,26 @@ public class ConversationOrchestratorService
     }
 
     @Override
+    public void transferToOperator(CallId callId, String operatorId, Instant transferredAt) {
+        Objects.requireNonNull(callId, "callId cannot be null");
+        Objects.requireNonNull(operatorId, "operatorId cannot be null");
+        Objects.requireNonNull(transferredAt, "transferredAt cannot be null");
+
+        Optional<ConversationSession> existing = sessionRegistry.find(callId);
+        if (existing.isEmpty()
+                || !(existing.get().state() instanceof CallSessionState.HandoffReady)) {
+            log.debug(
+                    "Ignoring transferToOperator for absent or non-HandoffReady session: callId={}",
+                    callId);
+            return;
+        }
+        ConversationSession session = existing.get();
+        session.transferToOperator(operatorId, transferredAt);
+        drainAndPublishEvents(session);
+        log.info("Session transferred to operator: callId={}, operatorId={}", callId, operatorId);
+    }
+
+    @Override
     public Optional<ConversationSession> findSession(CallId callId) {
         Objects.requireNonNull(callId, "callId cannot be null");
         return sessionRegistry.find(callId);

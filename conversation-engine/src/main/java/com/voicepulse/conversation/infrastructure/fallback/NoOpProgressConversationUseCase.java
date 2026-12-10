@@ -46,6 +46,11 @@ public class NoOpProgressConversationUseCase implements ProgressConversationUseC
     }
 
     @Override
+    public void transferToOperator(CallId callId, String operatorId, Instant transferredAt) {
+        log.debug("No-op transferToOperator: callId={}, operatorId={}", callId, operatorId);
+    }
+
+    @Override
     public Optional<ConversationSession> findSession(CallId callId) {
         log.debug("No-op findSession: callId={}", callId);
         return Optional.empty();

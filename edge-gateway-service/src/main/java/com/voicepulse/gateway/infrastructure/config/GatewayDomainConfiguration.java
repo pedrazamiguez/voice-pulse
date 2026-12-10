@@ -35,6 +35,7 @@ import org.springframework.context.annotation.Primary;
 @Configuration
 @EnableConfigurationProperties({
     GatewayBridgeProperties.class,
+    GatewayHandoffProperties.class,
     GatewayObservabilityProperties.class,
     GatewaySessionRegistryProperties.class
 })

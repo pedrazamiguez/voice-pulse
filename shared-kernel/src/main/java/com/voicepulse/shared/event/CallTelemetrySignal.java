@@ -22,6 +22,7 @@ public record CallTelemetrySignal(
 
     private static final String BOT_SPEAKER = "BOT";
     private static final String CALLER_SPEAKER = "CALLER";
+    private static final String HANDOFF_QUEUED_STATE = "QUEUED";
     private static final String HANDOFF_CONNECTED_STATE = "HANDOFF_CONNECTED";
     private static final String HANDOFF_COMPLETED_STATE = "COMPLETED";
     private static final String DEFAULT_HANDOFF_COMPLETED_TEXT = "Operator handoff completed";
@@ -43,6 +44,7 @@ public record CallTelemetrySignal(
         switch (telemetryType) {
             case CALL_STATE -> requireNonBlank(state, "state");
             case BOT_TRANSCRIPT, USER_TRANSCRIPT -> requireNonBlank(text, "text");
+            case HANDOFF_QUEUED -> requireNonBlank(state, "state");
             case HANDOFF_CONNECTED, HANDOFF_COMPLETED -> requireNonBlank(speaker, "speaker");
         }
     }
@@ -78,6 +80,26 @@ public record CallTelemetrySignal(
                 null,
                 CALLER_SPEAKER,
                 text);
+    }
+
+    /**
+     * Creates a caller-facing queued-handoff telemetry signal emitted when no operator is
+     * immediately available.
+     */
+    public static CallTelemetrySignal handoffQueued(
+            CallId callId, long sequenceNumber, Instant timestamp, int queuePosition) {
+        if (queuePosition < 0) {
+            throw new IllegalArgumentException(
+                    "queuePosition cannot be negative: " + queuePosition);
+        }
+        return new CallTelemetrySignal(
+                callId,
+                sequenceNumber,
+                timestamp,
+                CallTelemetryType.HANDOFF_QUEUED,
+                HANDOFF_QUEUED_STATE,
+                BOT_SPEAKER,
+                "All operators are busy. Please hold, position " + (queuePosition + 1) + ".");
     }
 
     /** Creates an operator handoff connection telemetry signal. */

@@ -8,6 +8,7 @@ public enum CallTelemetryType {
     CALL_STATE,
     BOT_TRANSCRIPT,
     USER_TRANSCRIPT,
+    HANDOFF_QUEUED,
     HANDOFF_CONNECTED,
     HANDOFF_COMPLETED
 }

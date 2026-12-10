@@ -200,6 +200,30 @@ class ConversationOrchestratorServiceTest {
     }
 
     @Test
+    @DisplayName("transferToOperator moves HandoffReady session to Transferred idempotently")
+    void transferToOperator_handoffReady_transitionsToTransferredIdempotently() {
+        ConversationSession session = service.startConversation(callId, now);
+        session.promptPassengerDetails(1);
+        session.awaitBookingConfirmation("A8F9X2", now);
+        session.confirmBooking("A8F9X2", "Elena Vance", "SW-104", now);
+        session.prepareHandoff("ticket-210", "DISRUPTION_SPECIALIST");
+
+        service.transferToOperator(callId, "op-1", now);
+        service.transferToOperator(callId, "op-1", now);
+
+        assertThat(session.state()).isInstanceOf(CallSessionState.Transferred.class);
+        assertThat(((CallSessionState.Transferred) session.state()).operatorId()).isEqualTo("op-1");
+    }
+
+    @Test
+    @DisplayName("transferToOperator ignores unknown sessions")
+    void transferToOperator_unknownSession_isIgnored() {
+        service.transferToOperator(callId, "op-1", now);
+
+        assertThat(service.findSession(callId)).isEmpty();
+    }
+
+    @Test
     @DisplayName(
             "progressTurn streams TTS prompt and marks BOT_SPEAKING when transitioning to"
                     + " HandoffReady")

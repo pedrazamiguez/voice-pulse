@@ -174,15 +174,14 @@ class WebSocketCallerTelemetryAdapterTest {
 
     @Test
     @DisplayName(
-            "routes HANDOFF_COMPLETED through emitFinalMessageAndComplete and releases buffer on"
+            "routes HANDOFF_COMPLETED through non-final emitMessage and releases buffer on"
                     + " failure")
     void routesHandoffCompletedThroughEmitFinalAndReleasesOnFailure() throws Exception {
         CallId callId = CallId.generate();
         CallSessionId sessionId = CallSessionId.fromCallId(callId);
         WebSocketSession callerWs = mockTextSession(true);
         when(sessionRegistry.getSession(sessionId)).thenReturn(Optional.of(callerWs));
-        when(sessionRegistry.emitFinalMessageAndComplete(
-                        eq(sessionId), any(WebSocketMessage.class)))
+        when(sessionRegistry.emitMessage(eq(sessionId), any(WebSocketMessage.class)))
                 .thenReturn(true)
                 .thenReturn(false);
 
@@ -195,9 +194,8 @@ class WebSocketCallerTelemetryAdapterTest {
 
         ArgumentCaptor<WebSocketMessage> messageCaptor =
                 ArgumentCaptor.forClass(WebSocketMessage.class);
-        verify(sessionRegistry, times(2))
-                .emitFinalMessageAndComplete(eq(sessionId), messageCaptor.capture());
-        verify(sessionRegistry, never()).emitMessage(any(), any());
+        verify(sessionRegistry, times(2)).emitMessage(eq(sessionId), messageCaptor.capture());
+        verify(sessionRegistry, never()).emitFinalMessageAndComplete(any(), any());
 
         WebSocketMessage first = messageCaptor.getAllValues().get(0);
         JsonNode json = objectMapper.readTree(first.getPayloadAsText());

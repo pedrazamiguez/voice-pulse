@@ -123,6 +123,25 @@ public final class CallerWebSocketEndpoint {
         }
     }
 
+    /**
+     * Marks the endpoint as gracefully closing, releases stale queued buffers, and completes the
+     * outbound sink so the handler closes the WebSocket with a normal status.
+     */
+    public void completeGracefully() {
+        emitLock.lock();
+        try {
+            backpressurePaused = true;
+            gracefullyClosing = true;
+            WebSocketMessage queued;
+            while ((queued = outboundQueue.poll()) != null) {
+                NettyBufferReleaser.release(queued);
+            }
+            outboundSink.tryEmitComplete();
+        } finally {
+            emitLock.unlock();
+        }
+    }
+
     /** Completes the outbound sink and releases every buffered Netty payload buffer. */
     public void drainAndComplete() {
         emitLock.lock();

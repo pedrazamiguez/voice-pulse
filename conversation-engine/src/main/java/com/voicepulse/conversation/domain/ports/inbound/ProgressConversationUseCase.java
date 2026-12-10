@@ -40,6 +40,17 @@ public interface ProgressConversationUseCase {
     void terminateConversation(CallId callId, String reason, Instant terminatedAt);
 
     /**
+     * Transitions a session from {@code HandoffReady} to {@code Transferred} once an operator
+     * claims the call. Idempotent: unknown sessions and sessions not in {@code HandoffReady} are
+     * ignored.
+     *
+     * @param callId unique call identifier
+     * @param operatorId assigned operator identifier
+     * @param transferredAt timestamp of transfer
+     */
+    void transferToOperator(CallId callId, String operatorId, Instant transferredAt);
+
+    /**
      * Retrieves the active conversation session if present.
      *
      * @param callId unique call identifier

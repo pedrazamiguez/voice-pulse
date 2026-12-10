@@ -200,6 +200,7 @@ final class LiveVoicePipelineMeshHarness implements AutoCloseable {
                                 "--voicepulse.gateway.tracing.slow-span-threshold=100ms",
                                 "--voicepulse.gateway.bridge.outbound-buffer-capacity=8192",
                                 "--voicepulse.gateway.bridge.initial-capacity=256",
+                                "--voicepulse.gateway.handoff.completion-drain-ms=500",
                                 "--voicepulse.gateway.session-registry.outbound-buffer-capacity=512",
                                 "--voicepulse.gateway.session-registry.initial-capacity=1024",
                                 "--voicepulse.gateway.netty.worker-threads=2",
