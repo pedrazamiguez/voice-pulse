@@ -4,6 +4,7 @@ import com.voicepulse.routing.domain.model.OperatorId;
 import com.voicepulse.routing.domain.model.OperatorPresence;
 import com.voicepulse.routing.infrastructure.ws.dto.OperatorWsMessage;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
@@ -19,7 +20,9 @@ public class HeartbeatOutcomeHandler {
     /** Returns PONG when presence was refreshed, otherwise a PRESENCE_EXPIRED notification. */
     public OperatorWsMessage toResponse(
             OperatorId operatorId, Optional<OperatorPresence> refreshed, Instant now) {
-        if (refreshed != null && refreshed.isPresent()) {
+        Objects.requireNonNull(operatorId, "operatorId cannot be null");
+        Objects.requireNonNull(now, "now cannot be null");
+        if (refreshed.isPresent()) {
             return new OperatorWsMessage.PongMessage(operatorId.value(), now);
         }
         return new OperatorWsMessage.PresenceExpiredMessage(
