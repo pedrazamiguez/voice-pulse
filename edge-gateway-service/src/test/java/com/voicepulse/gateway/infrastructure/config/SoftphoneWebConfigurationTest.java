@@ -128,11 +128,9 @@ class SoftphoneWebConfigurationTest {
                                         .contains("USER_TRANSCRIPT")
                                         .contains("HANDOFF_CONNECTED")
                                         .contains("HANDOFF_COMPLETED")
-                                        .contains("onprocessorerror")
                                         .contains("interrupted")
-                                        .contains("numberOfOutputs")
-                                        .contains(
-                                                "this.workletNode.connect(this.audioContext.destination)")
+                                        .contains("new CapturePipeline(")
+                                        .contains("capturePipeline.armWatchdog()")
                                         .doesNotContain("silentGainNode"));
     }
 
@@ -152,6 +150,47 @@ class SoftphoneWebConfigurationTest {
                         body ->
                                 assertThat(body)
                                         .contains("LinearPcm16DownsamplerProcessor")
-                                        .contains(".fill(0)"));
+                                        .contains(".fill(0)")
+                                        .contains("type: 'ready'")
+                                        .contains("type: 'stats'"));
+    }
+
+    @Test
+    @DisplayName("GET /softphone/capture-pipeline.js returns 200 OK with stall watchdog logic")
+    void getCapturePipelineJs_returnsOkAndJsContent() {
+        webTestClient
+                .get()
+                .uri("/softphone/capture-pipeline.js")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentTypeCompatibleWith(MediaType.valueOf("text/javascript"))
+                .expectBody(String.class)
+                .value(
+                        body ->
+                                assertThat(body)
+                                        .contains("class CapturePipeline")
+                                        .contains("onprocessorerror")
+                                        .contains("numberOfOutputs")
+                                        .contains("armWatchdog")
+                                        .contains("stall detected"));
+    }
+
+    @Test
+    @DisplayName("GET /softphone/index.html loads capture-pipeline.js before softphone.js")
+    void getSoftphoneIndexHtml_loadsCapturePipelineBeforeSoftphone() {
+        webTestClient
+                .get()
+                .uri("/softphone/index.html")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .value(
+                        body ->
+                                assertThat(body.indexOf("capture-pipeline.js"))
+                                        .isPositive()
+                                        .isLessThan(body.indexOf("softphone.js")));
     }
 }

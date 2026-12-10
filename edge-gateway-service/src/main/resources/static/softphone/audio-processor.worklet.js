@@ -19,14 +19,39 @@ class LinearPcm16DownsamplerProcessor extends AudioWorkletProcessor {
         this.inputCount = 0;
         this.isMuted = false;
 
+        // Diagnostics: surfaced to the main thread so a silent capture stall is observable.
+        this.processCalls = 0;
+        this.emptyInputCalls = 0;
+        this.chunksEmitted = 0;
+        this.framesSinceStats = 0;
+        this.statsIntervalFrames = sampleRate; // ~1 s heartbeat
+
         this.port.onmessage = (event) => {
             if (event.data && event.data.type === 'mute') {
                 this.isMuted = !!event.data.value;
             }
         };
+
+        this.port.postMessage({ type: 'ready', sampleRate: sampleRate });
+    }
+
+    emitStats() {
+        this.port.postMessage({
+            type: 'stats',
+            processCalls: this.processCalls,
+            emptyInputCalls: this.emptyInputCalls,
+            chunksEmitted: this.chunksEmitted
+        });
     }
 
     process(inputs, outputs, parameters) {
+        this.processCalls++;
+        this.framesSinceStats += 128;
+        if (this.framesSinceStats >= this.statsIntervalFrames) {
+            this.framesSinceStats = 0;
+            this.emitStats();
+        }
+
         // Explicitly zero-fill output channels so direct connection to destination
         // guarantees digital silence (zero mic loopback) without Chrome silence-culling.
         const output = outputs[0];
@@ -38,6 +63,7 @@ class LinearPcm16DownsamplerProcessor extends AudioWorkletProcessor {
 
         const input = inputs[0];
         if (!input || !input[0] || input[0].length === 0) {
+            this.emptyInputCalls++;
             return true;
         }
 
@@ -83,6 +109,7 @@ class LinearPcm16DownsamplerProcessor extends AudioWorkletProcessor {
                     samples: this.chunkSize
                 }, [bufferToSend]);
 
+                this.chunksEmitted++;
                 this.outIndex = 0;
             }
 

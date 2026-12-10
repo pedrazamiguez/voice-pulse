@@ -147,12 +147,25 @@ class OperatorConsoleWebIntegrationTest {
                                 assertThat(js)
                                         .contains("/ws/operators/")
                                         .contains("/api/operators/tickets/recent")
-                                        .contains("onprocessorerror")
                                         .contains("interrupted")
-                                        .contains("numberOfOutputs")
-                                        .contains(
-                                                "this.workletNode.connect(this.audioContext.destination)")
+                                        .contains("new CapturePipeline(")
+                                        .contains("capturePipeline.armWatchdog()")
                                         .doesNotContain("silentGainNode"));
+
+        webTestClient
+                .get()
+                .uri("/console/capture-pipeline.js")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .value(
+                        js ->
+                                assertThat(js)
+                                        .contains("class CapturePipeline")
+                                        .contains("onprocessorerror")
+                                        .contains("numberOfOutputs")
+                                        .contains("armWatchdog"));
 
         webTestClient
                 .get()
@@ -165,6 +178,7 @@ class OperatorConsoleWebIntegrationTest {
                         worklet ->
                                 assertThat(worklet)
                                         .contains("linear-pcm16-downsampler-processor")
+                                        .contains("type: 'ready'")
                                         .contains(".fill(0)"));
 
         webTestClient

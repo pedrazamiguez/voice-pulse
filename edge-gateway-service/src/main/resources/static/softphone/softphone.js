@@ -10,10 +10,7 @@ class VoicePulseSoftphone {
     constructor() {
         this.ws = null;
         this.audioContext = null;
-        this.mediaStream = null;
-        this.micSource = null;
-        this.workletNode = null;
-        this.analyserNode = null;
+        this.capturePipeline = null;
         this.vuAnimId = null;
         this.pingIntervalId = null;
 
@@ -175,63 +172,22 @@ class VoicePulseSoftphone {
                     ? this.audioContext.resume().catch(() => {})
                     : Promise.resolve();
 
-            // 2. Capture Microphone (triggers hardware sample rate negotiation on macOS/Bluetooth)
+            // 2. Capture microphone on a DEDICATED capture AudioContext that is created only after
+            // getUserMedia() resolves, so it binds to the negotiated hardware route (macOS cold start).
             this.log('Requesting microphone permission...', 'info');
-            this.mediaStream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    channelCount: 1,
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true
-                }
+            this.capturePipeline = new CapturePipeline({
+                audioContextFactory: () => new AudioContextClass({ latencyHint: 'interactive' }),
+                getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+                log: (message, type) => this.log(message, type),
+                isTransportOpen: () => this.isConnected && this.ws && this.ws.readyState === WebSocket.OPEN,
+                onPcm: (chunkBuffer) => this.sendCapturedPcm(chunkBuffer)
             });
-
+            await this.capturePipeline.start();
             await initialResumePromise;
             if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
                 await this.audioContext.resume();
             }
-
-            this.log(`Microphone access granted. Host sample rate: ${this.audioContext.sampleRate} Hz.`, 'success');
-
-            // 3. Load AudioWorklet Processor for 16 kHz Linear PCM downsampling
-            await this.audioContext.audioWorklet.addModule('audio-processor.worklet.js');
-            this.log('AudioWorklet module loaded: linear-pcm16-downsampler-processor.', 'info');
-
-            // 4. Configure AudioWorkletNode and wire handlers prior to connecting audio graph
-            this.micSource = this.audioContext.createMediaStreamSource(this.mediaStream);
-            this.workletNode = new AudioWorkletNode(
-                this.audioContext,
-                'linear-pcm16-downsampler-processor',
-                {
-                    numberOfInputs: 1,
-                    numberOfOutputs: 1,
-                    outputChannelCount: [1]
-                }
-            );
-            this.workletNode.onprocessorerror = (event) => {
-                const details = (event && event.message) ? event.message : 'AudioWorklet processor error';
-                this.log(`AudioWorklet processor error: ${details}`, 'error');
-            };
-            this.workletNode.port.onmessage = (event) => {
-                if (event.data && event.data.type === 'pcm' && this.isConnected && this.ws && this.ws.readyState === WebSocket.OPEN) {
-                    const chunkBuffer = event.data.buffer;
-                    this.ws.send(chunkBuffer);
-                    this.metrics.packetsSent++;
-                    this.metrics.bytesSent += chunkBuffer.byteLength;
-                    this.updateTelemetryDom();
-                }
-            };
-
-            // Setup AnalyserNode for visual VU meter
-            this.analyserNode = this.audioContext.createAnalyser();
-            this.analyserNode.fftSize = 256;
-            this.analyserNode.smoothingTimeConstant = 0.3;
-
-            // Connect worklet directly to destination (worklet zero-fills outputs[0] to prevent
-            // both mic loopback and Chromium zero-gain silence-culling).
-            this.micSource.connect(this.workletNode);
-            this.workletNode.connect(this.audioContext.destination);
-            this.micSource.connect(this.analyserNode);
+            this.log(`Microphone access granted. Playback sample rate: ${this.audioContext.sampleRate} Hz.`, 'success');
 
             // 5. Connect WebSocket to Edge Gateway
             const protocol = (window.location.protocol === 'https:') ? 'wss:' : 'ws:';
@@ -248,6 +204,7 @@ class VoicePulseSoftphone {
                 this.startDurationTimer();
                 this.startVuMeter();
                 this.startPingProbe();
+                this.capturePipeline.armWatchdog();
                 this.log(`WebSocket connected! Real-time audio streaming active.`, 'success');
             };
 
@@ -271,6 +228,15 @@ class VoicePulseSoftphone {
         } catch (err) {
             this.log(`Failed to start call: ${err.message}`, 'error');
             this.cleanup();
+        }
+    }
+
+    sendCapturedPcm(chunkBuffer) {
+        if (this.isConnected && this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(chunkBuffer);
+            this.metrics.packetsSent++;
+            this.metrics.bytesSent += chunkBuffer.byteLength;
+            this.updateTelemetryDom();
         }
     }
 
@@ -496,18 +462,9 @@ class VoicePulseSoftphone {
     }
 
     toggleMute() {
-        if (!this.isConnected || !this.mediaStream) return;
+        if (!this.isConnected || !this.capturePipeline) return;
         this.isMuted = !this.isMuted;
-
-        // Mute audio track
-        this.mediaStream.getAudioTracks().forEach(track => {
-            track.enabled = !this.isMuted;
-        });
-
-        // Notify worklet
-        if (this.workletNode) {
-            this.workletNode.port.postMessage({ type: 'mute', value: this.isMuted });
-        }
+        this.capturePipeline.setMuted(this.isMuted);
 
         if (this.isMuted) {
             this.dom.btnMute.classList.add('active-mute');
@@ -523,8 +480,8 @@ class VoicePulseSoftphone {
     }
 
     startVuMeter() {
-        if (!this.analyserNode) return;
-        const dataArray = new Uint8Array(this.analyserNode.frequencyBinCount);
+        if (!this.capturePipeline || !this.capturePipeline.analyser) return;
+        const dataArray = new Uint8Array(this.capturePipeline.analyser.frequencyBinCount);
 
         const updateVu = () => {
             if (!this.isConnected) {
@@ -533,7 +490,13 @@ class VoicePulseSoftphone {
                 return;
             }
 
-            this.analyserNode.getByteTimeDomainData(dataArray);
+            // Re-read each frame: the pipeline swaps the analyser when it rebuilds after a stall.
+            const analyser = this.capturePipeline && this.capturePipeline.analyser;
+            if (!analyser) {
+                this.vuAnimId = requestAnimationFrame(updateVu);
+                return;
+            }
+            analyser.getByteTimeDomainData(dataArray);
 
             // Calculate Root Mean Square (RMS)
             let sum = 0;
@@ -631,30 +594,9 @@ class VoicePulseSoftphone {
             this.dom.metricLatency.textContent = '-- ms';
         }
 
-        if (this.micSource) {
-            try {
-                this.micSource.disconnect();
-            } catch (e) {
-                // Ignore disconnect error
-            }
-            this.micSource = null;
-        }
-
-        if (this.mediaStream) {
-            this.mediaStream.getTracks().forEach(track => track.stop());
-            this.mediaStream = null;
-        }
-
-        if (this.workletNode) {
-            this.workletNode.onprocessorerror = null;
-            this.workletNode.port.onmessage = null;
-            this.workletNode.disconnect();
-            this.workletNode = null;
-        }
-
-        if (this.analyserNode) {
-            this.analyserNode.disconnect();
-            this.analyserNode = null;
+        if (this.capturePipeline) {
+            this.capturePipeline.stop();
+            this.capturePipeline = null;
         }
 
         this.stopScheduledPlayback();
