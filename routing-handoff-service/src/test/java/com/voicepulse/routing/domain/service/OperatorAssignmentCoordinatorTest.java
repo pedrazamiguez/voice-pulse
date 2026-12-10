@@ -214,5 +214,6 @@ class OperatorAssignmentCoordinatorTest {
                 .isEqualTo(SkillGroup.DISRUPTION_DESK_PRIORITY);
         verify(dispatcher).broadcastQueueDepth(SkillGroup.DISRUPTION_DESK_PRIORITY, 3L);
         verify(dispatcher).notifyLifecycleState(expectedQueued);
+        verify(dispatcher).dispatchQueued(event.callId(), 2, NOW);
     }
 }

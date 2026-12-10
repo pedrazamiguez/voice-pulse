@@ -141,6 +141,21 @@ class OperatorRerouteDispatcherTest {
     }
 
     @Test
+    @DisplayName("Should emit caller-facing HANDOFF_QUEUED telemetry keyed by callId")
+    void shouldDispatchQueuedTelemetry() {
+        CallId callId = CallId.generate();
+
+        dispatcher.dispatchQueued(callId, 1, NOW);
+
+        verify(audioRerouteSignalPort).sendHandoffQueuedSignal(telemetrySignalCaptor.capture());
+        CallTelemetrySignal signal = telemetrySignalCaptor.getValue();
+        assertThat(signal.callId()).isEqualTo(callId);
+        assertThat(signal.telemetryType()).isEqualTo(CallTelemetryType.HANDOFF_QUEUED);
+        assertThat(signal.state()).isEqualTo("QUEUED");
+        assertThat(signal.timestamp()).isEqualTo(NOW);
+    }
+
+    @Test
     @DisplayName(
             "Should notify console and emit monotonic HANDOFF_COMPLETED telemetry signal on"
                     + " completion")

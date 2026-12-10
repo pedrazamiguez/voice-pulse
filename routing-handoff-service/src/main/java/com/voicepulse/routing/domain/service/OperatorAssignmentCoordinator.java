@@ -124,6 +124,7 @@ public class OperatorAssignmentCoordinator implements ProcessTicketIntentUseCase
                 plan.primarySkillGroup(),
                 priorityCallQueuePort.queueDepth(plan.primarySkillGroup()));
         dispatcher.notifyLifecycleState(queuedState);
+        dispatcher.dispatchQueued(event.callId(), queuePosition, now);
         return queuedState;
     }
 }

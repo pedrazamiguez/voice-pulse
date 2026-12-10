@@ -129,6 +129,20 @@ public final class ConcurrentSessionRegistry implements SessionRegistryPort {
     }
 
     /**
+     * Gracefully completes the caller WebSocket stream (normal close) without removing the
+     * endpoint, so the handler can observe {@link #isGracefullyClosing}.
+     *
+     * @param sessionId call identifier
+     */
+    public void completeGracefully(CallSessionId sessionId) {
+        validateSessionId(sessionId);
+        CallerWebSocketEndpoint endpoint = endpoints.get(sessionId);
+        if (endpoint != null) {
+            endpoint.completeGracefully();
+        }
+    }
+
+    /**
      * Unregisters the WebSocket session, purges queued outbound messages, and completes its sink.
      *
      * @param sessionId call identifier

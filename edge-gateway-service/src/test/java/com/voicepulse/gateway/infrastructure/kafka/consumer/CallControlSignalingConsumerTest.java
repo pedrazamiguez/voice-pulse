@@ -7,12 +7,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.voicepulse.gateway.domain.exception.CallSessionNotFoundException;
-import com.voicepulse.gateway.domain.model.DisconnectReason;
 import com.voicepulse.gateway.domain.ports.inbound.ApplyBackpressureUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.BridgeOperatorAudioUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.DeliverCallerTelemetryUseCase;
 import com.voicepulse.gateway.domain.ports.inbound.InterruptPlaybackUseCase;
-import com.voicepulse.gateway.domain.ports.inbound.ManageCallSessionUseCase;
+import com.voicepulse.gateway.infrastructure.ws.HandoffCompletionDrainer;
 import com.voicepulse.shared.event.BackpressureSignal;
 import com.voicepulse.shared.event.BargeInInterrupt;
 import com.voicepulse.shared.event.CallControlEnvelope;
@@ -42,7 +41,7 @@ class CallControlSignalingConsumerTest {
 
     @Mock private DeliverCallerTelemetryUseCase deliverCallerTelemetryUseCase;
 
-    @Mock private ManageCallSessionUseCase manageCallSessionUseCase;
+    @Mock private HandoffCompletionDrainer handoffCompletionDrainer;
 
     @InjectMocks private CallControlSignalingConsumer consumer;
 
@@ -140,10 +139,8 @@ class CallControlSignalingConsumerTest {
     }
 
     @Test
-    @DisplayName(
-            "onCallControlRecord delivers HANDOFF_COMPLETED and terminates session with"
-                    + " OPERATOR_COMPLETED")
-    void deliversHandoffCompletedAndTerminatesSession() {
+    @DisplayName("onCallControlRecord delivers HANDOFF_COMPLETED and schedules drained close")
+    void deliversHandoffCompletedAndSchedulesDrainedClose() {
         CallId callId = CallId.generate();
         CallSessionId sessionId = CallSessionId.fromCallId(callId);
         CallTelemetrySignal signal =
@@ -155,29 +152,7 @@ class CallControlSignalingConsumerTest {
         consumer.onCallControlRecord(record);
 
         verify(deliverCallerTelemetryUseCase).deliverTelemetry(signal);
-        verify(manageCallSessionUseCase)
-                .terminateSession(sessionId, DisconnectReason.OPERATOR_COMPLETED);
-    }
-
-    @Test
-    @DisplayName(
-            "onCallControlRecord handles CallSessionNotFoundException gracefully on"
-                    + " HANDOFF_COMPLETED")
-    void handlesMissingSessionGracefullyOnHandoffCompleted() {
-        CallId callId = CallId.generate();
-        CallSessionId sessionId = CallSessionId.fromCallId(callId);
-        CallTelemetrySignal signal =
-                CallTelemetrySignal.handoffCompleted(
-                        callId, 13L, Instant.now(), "op-alex-1", "Rebooked SW-210");
-        ConsumerRecord<String, CallControlEnvelope> record =
-                new ConsumerRecord<>(TOPIC, 0, 107L, callId.toString(), signal);
-
-        doThrow(new CallSessionNotFoundException(sessionId))
-                .when(manageCallSessionUseCase)
-                .terminateSession(sessionId, DisconnectReason.OPERATOR_COMPLETED);
-
-        assertThatCode(() -> consumer.onCallControlRecord(record)).doesNotThrowAnyException();
-        verify(deliverCallerTelemetryUseCase).deliverTelemetry(signal);
+        verify(handoffCompletionDrainer).scheduleClose(sessionId);
     }
 
     @Test

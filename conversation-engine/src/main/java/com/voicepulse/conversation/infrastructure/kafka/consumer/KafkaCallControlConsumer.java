@@ -90,11 +90,19 @@ public class KafkaCallControlConsumer {
                             "Ignoring BackpressureSignal in conversation control consumer:"
                                     + " callId={}",
                             callId);
-            case OperatorRerouteSignal ignored ->
-                    log.debug(
-                            "Ignoring OperatorRerouteSignal in conversation control consumer:"
-                                    + " callId={}",
-                            callId);
+            case OperatorRerouteSignal reroute ->
+                    workerPool.dispatch(
+                            callId,
+                            () -> {
+                                log.info(
+                                        "Transferring conversation from OperatorRerouteSignal:"
+                                                + " callId={}, seq={}, operatorId={}",
+                                        callId,
+                                        reroute.sequenceNumber(),
+                                        reroute.operatorId());
+                                progressConversationUseCase.transferToOperator(
+                                        callId, reroute.operatorId(), reroute.timestamp());
+                            });
             case CallTelemetrySignal ignored ->
                     log.debug(
                             "Ignoring CallTelemetrySignal in conversation control consumer:"

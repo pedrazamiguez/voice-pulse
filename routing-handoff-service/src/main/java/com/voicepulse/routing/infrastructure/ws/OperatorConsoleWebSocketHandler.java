@@ -64,6 +64,7 @@ public class OperatorConsoleWebSocketHandler implements WebSocketHandler {
     private final @NonNull TranscriptContextExtractor transcriptContextExtractor;
     private final @NonNull VirtualThreadTaskOffloader taskOffloader;
     private final @NonNull ObjectMapper objectMapper;
+    private final @NonNull HeartbeatOutcomeHandler heartbeatOutcomeHandler;
     private final @NonNull Clock clock;
 
     @Override
@@ -217,19 +218,18 @@ public class OperatorConsoleWebSocketHandler implements WebSocketHandler {
 
     private Mono<Void> handleHeartbeatCommand(OperatorId operatorId, String connectionId) {
         return taskOffloader
-                .run(
+                .supply(
                         () -> {
                             Instant now = clock.instant();
-                            manageOperatorPresenceUseCase.refreshHeartbeat(operatorId, now);
+                            return manageOperatorPresenceUseCase.refreshHeartbeat(operatorId, now);
                         })
-                .then(
-                        Mono.fromRunnable(
-                                () ->
-                                        sessionRegistry.sendToConnection(
-                                                operatorId,
-                                                connectionId,
-                                                new OperatorWsMessage.PongMessage(
-                                                        operatorId.value(), clock.instant()))))
+                .doOnNext(
+                        refreshed ->
+                                sessionRegistry.sendToConnection(
+                                        operatorId,
+                                        connectionId,
+                                        heartbeatOutcomeHandler.toResponse(
+                                                operatorId, refreshed, clock.instant())))
                 .onErrorResume(
                         ex -> {
                             log.warn("Heartbeat refresh failed for operatorId={}", operatorId, ex);

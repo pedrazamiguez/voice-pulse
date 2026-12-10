@@ -66,6 +66,14 @@ public class KafkaAudioRerouteSignalAdapter implements AudioRerouteSignalPort {
                 null);
     }
 
+    @Override
+    public void sendHandoffQueuedSignal(CallTelemetrySignal signal) {
+        Objects.requireNonNull(signal, "signal cannot be null");
+        Objects.requireNonNull(signal.callId(), "signal callId cannot be null");
+        publishControlEnvelope(
+                signal.callId(), signal, "CallTelemetrySignal(HANDOFF_QUEUED)", null, null);
+    }
+
     private void publishControlEnvelope(
             CallId callId,
             CallControlEnvelope envelope,

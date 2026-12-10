@@ -113,6 +113,23 @@ class KafkaCallControlConsumerTest {
                                 "op-1",
                                 "/ws/operators/op-1/calls/" + callId + "/audio")));
 
-        verifyNoInteractions(workerPool, progressConversationUseCase, sequenceVerifier);
+        verifyNoInteractions(progressConversationUseCase, sequenceVerifier);
+    }
+
+    @Test
+    @DisplayName("OperatorRerouteSignal dispatches transferToOperator onto pinned worker")
+    void onCallControlRecord_operatorReroute_dispatchesTransfer() {
+        CallId callId = CallId.generate();
+        Instant now = Instant.now();
+        OperatorRerouteSignal reroute =
+                new OperatorRerouteSignal(
+                        callId, 3L, now, "op-1", "/ws/operators/op-1/calls/" + callId + "/audio");
+
+        consumer.onCallControlRecord(
+                new ConsumerRecord<>(CONTROL_TOPIC, 0, 3L, callId.toString(), reroute));
+
+        verify(workerPool).dispatch(eq(callId), taskCaptor.capture());
+        taskCaptor.getValue().run();
+        verify(progressConversationUseCase).transferToOperator(callId, "op-1", now);
     }
 }

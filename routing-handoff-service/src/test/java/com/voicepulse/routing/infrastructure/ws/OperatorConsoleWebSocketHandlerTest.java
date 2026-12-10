@@ -92,6 +92,7 @@ class OperatorConsoleWebSocketHandlerTest {
                         extractor,
                         taskOffloader,
                         objectMapper,
+                        new HeartbeatOutcomeHandler(),
                         fixedClock);
         bufferFactory = new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
     }

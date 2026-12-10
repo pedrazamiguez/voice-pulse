@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voicepulse.gateway.domain.ports.outbound.CallerTelemetryDeliveryPort;
 import com.voicepulse.gateway.infrastructure.registry.ConcurrentSessionRegistry;
 import com.voicepulse.shared.event.CallTelemetrySignal;
-import com.voicepulse.shared.event.CallTelemetryType;
 import com.voicepulse.shared.model.CallSessionId;
 import java.util.Objects;
 import java.util.Optional;
@@ -58,10 +57,7 @@ public class WebSocketCallerTelemetryAdapter implements CallerTelemetryDeliveryP
         WebSocketSession callerSession = sessionOpt.get();
         WebSocketMessage textMessage = callerSession.textMessage(jsonPayload);
         try {
-            boolean emitted =
-                    signal.telemetryType() == CallTelemetryType.HANDOFF_COMPLETED
-                            ? sessionRegistry.emitFinalMessageAndComplete(sessionId, textMessage)
-                            : sessionRegistry.emitMessage(sessionId, textMessage);
+            boolean emitted = sessionRegistry.emitMessage(sessionId, textMessage);
             if (!emitted) {
                 NettyBufferReleaser.release(textMessage);
             }

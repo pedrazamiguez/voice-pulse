@@ -346,6 +346,14 @@ class VoicePulseSoftphone {
                 case 'USER_TRANSCRIPT':
                     this.appendCaption('CALLER', msg.text, msg.timestamp);
                     break;
+                case 'HANDOFF_QUEUED': {
+                    const queuedText = msg.text || 'All operators are busy. Please hold.';
+                    this.setCallTurnState(msg.state || 'QUEUED');
+                    this.appendCaption('SYSTEM', queuedText, msg.timestamp);
+                    this.log(queuedText, 'info');
+                    window.FeedbackTones.queued(this.audioContext);
+                    break;
+                }
                 case 'HANDOFF_CONNECTED': {
                     const handoffState = msg.state || 'HANDOFF_CONNECTED';
                     const handoffText = msg.text || `Connected to operator ${msg.speaker || ''}`.trim();
@@ -363,9 +371,12 @@ class VoicePulseSoftphone {
                     this.appendCaption('SYSTEM', completedNotes, msg.timestamp);
                     this.log(`Handoff completed: ${completedNotes}`, 'success');
                     this.stopScheduledPlayback();
-                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-                        this.ws.close(1000, 'Handoff completed');
-                    }
+                    const chimeMs = window.FeedbackTones.completed(this.audioContext);
+                    setTimeout(() => {
+                        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                            this.ws.close(1000, 'Handoff completed');
+                        }
+                    }, Math.max(chimeMs, 0));
                     break;
                 }
                 case 'PONG': {
@@ -391,6 +402,7 @@ class VoicePulseSoftphone {
         this.dom.callStateBadge.className = 'badge badge-call-state';
         if (
             normalized === 'HANDOFF_CONNECTED'
+            || normalized === 'QUEUED'
             || normalized === 'TRANSFERRED'
             || normalized === 'COMPLETED'
         ) {

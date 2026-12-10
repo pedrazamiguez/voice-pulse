@@ -338,6 +338,9 @@ class OperatorWebConsole {
                     this.dom.heartbeatIndicator.className = 'heartbeat-dot heartbeat-active';
                     this.dom.heartbeatIndicator.textContent = `OK ${new Date().toISOString().substring(11, 19)}`;
                     break;
+                case 'PRESENCE_EXPIRED':
+                    window.PresenceRecovery.handleExpired(this, msg);
+                    break;
                 case 'ERROR':
                     this.log(`Console WS error [${msg.code}]: ${msg.message}`, 'error');
                     break;
