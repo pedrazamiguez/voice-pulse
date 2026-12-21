@@ -36,15 +36,15 @@
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
         <archunit.version>1.5.1</archunit.version>
         <instancio.version>5.6.0</instancio.version>
-        <awaitility.version>4.4.0</awaitility.version>
-        <wiremock.version>3.13.2</wiremock.version>
+        <awaitility.version>4.4.1</awaitility.version>
+        <wiremock.version>3.13.3</wiremock.version>
         <mockito.version>5.25.0</mockito.version>
         <spotless.version>2.46.1</spotless.version>
         <error-prone.version>2.27.0</error-prone.version>
         <spotbugs.version>4.10.5.0</spotbugs.version>
         <jacoco.version>0.8.16</jacoco.version>
-        <gatling.version>3.16.1</gatling.version>
-        <gatling-maven-plugin.version>4.22.4</gatling-maven-plugin.version>
+        <gatling.version>3.17.0</gatling.version>
+        <gatling-maven-plugin.version>4.23.0</gatling-maven-plugin.version>
 
         <!-- Build Plugin Versions -->
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
